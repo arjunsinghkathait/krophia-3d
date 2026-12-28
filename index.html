@@ -785,8 +785,7 @@ function setView(v, instant) {
 }
 function topUp() { return (cv.clientWidth / Math.max(1, cv.clientHeight)) > 1.1 ? [1, 0, 0] : [0, 0, -1]; }   // wide screens: road on the left
 function viewMat() {
-  const d = V.norm(V.sub(cam.tgt, cam.eye));
-  const up = Math.abs(d[1]) > 0.985 ? topUp() : [0, 1, 0];
+  const up = lookingDown() ? topUp() : [0, 1, 0];
   return M.lookAt(cam.eye, cam.tgt, up);
 }
 function fitTop(v) {               // eye height that fits the whole floor (front glass to balcony) in the window
@@ -802,23 +801,25 @@ function orbit(dx, dy) {
   if (cam.mode === 'walk') {               // look around: rotate the target about the eye
     const off = V.sub(cam.tgt, cam.eye); const r = V.len(off);
     let yaw = Math.atan2(off[0], off[2]), pit = Math.asin(Math.max(-1, Math.min(1, off[1] / r)));
-    yaw -= dx * 0.0045; pit = Math.max(-1.2, Math.min(1.2, pit - dy * 0.0045));
+    yaw += dx * 0.0045; pit = Math.max(-1.2, Math.min(1.2, pit + dy * 0.0045));   // the picture follows the finger
     cam.tgt = V.add(cam.eye, [r * Math.cos(pit) * Math.sin(yaw), r * Math.sin(pit), r * Math.cos(pit) * Math.cos(yaw)]);
   } else {
     const off = V.sub(cam.eye, cam.tgt); const r = V.len(off);
     let yaw = Math.atan2(off[0], off[2]), pit = Math.asin(Math.max(-1, Math.min(1, off[1] / r)));
-    yaw -= dx * 0.005; pit = Math.max(0.03, Math.min(1.553, pit + dy * 0.005));
+    yaw -= dx * 0.005; pit = Math.max(0.03, Math.min(1.39, pit + dy * 0.005));
     cam.eye = V.add(cam.tgt, [r * Math.cos(pit) * Math.sin(yaw), r * Math.sin(pit), r * Math.cos(pit) * Math.cos(yaw)]);
     if (pit < 1.45) topMode = false;
   }
   dirty = true;
 }
+function lookingDown() { const d = V.sub(cam.tgt, cam.eye); return Math.abs(d[1]) > 0.985 * V.len(d); }
+function floorDirs() {                     // on the floor: away from you, and to your right (straight down: the top edge of the screen is 'away')
+  const d = V.sub(cam.tgt, cam.eye); const f = lookingDown() ? topUp() : V.norm([d[0], 0, d[2]]);
+  return [f, V.norm(V.cross(f, [0, 1, 0]))];
+}
 function pan(dx, dy) {
-  const d = V.sub(cam.tgt, cam.eye); const r = V.len(d);
-  const fwd = V.norm([d[0], 0, d[2]].map((v, i) => i === 1 ? 0 : v));
-  const f2 = (Math.abs(fwd[0]) + Math.abs(fwd[2]) < 1e-6) ? [0, 0, -1] : fwd;
-  const right = V.norm(V.cross(f2, [0, 1, 0]));
-  const k = (cam.mode === 'walk' ? 0.01 : r * 0.0016);
+  const r = V.len(V.sub(cam.tgt, cam.eye)); const [f2, right] = floorDirs();
+  const k = cam.mode === 'walk' ? 0.01 : lookingDown() ? 2 * r * Math.tan(cam.fov / 2) / Math.max(1, cv.clientHeight) : r * 0.0016;   // Top view: the plan stays under the finger
   const mv = V.add(V.mul(right, -dx * k), V.mul(f2, dy * k));
   cam.eye = V.add(cam.eye, mv); cam.tgt = V.add(cam.tgt, mv); dirty = true;
 }
@@ -850,7 +851,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
-  if (drag.btn === 2 || drag.btn === 1 || drag.shift) pan(dx, dy); else orbit(dx, dy);
+  if ((topMode && lookingDown()) || drag.btn === 2 || drag.btn === 1 || drag.shift) pan(dx, dy); else orbit(dx, dy);
 });
 const up = e => {
   pts.delete(e.pointerId); cv.classList.remove('drag');
@@ -1052,7 +1053,7 @@ function frame(now) {
     if (anim.t >= 1) anim = null;
   }
   if (keys.size) {
-    const d = V.sub(cam.tgt, cam.eye); const fwd = V.norm([d[0], 0, d[2]]); const right = V.norm(V.cross(fwd, [0, 1, 0])); const sp = (cam.mode === 'walk' ? 2.2 : 6) * dt;
+    const [fwd, right] = floorDirs(); const sp = (cam.mode === 'walk' ? 2.2 : 6) * dt;
     let mv = [0, 0, 0];
     if (keys.has('w') || keys.has('arrowup')) mv = V.add(mv, V.mul(fwd, sp));
     if (keys.has('s') || keys.has('arrowdown')) mv = V.add(mv, V.mul(fwd, -sp));
