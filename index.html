@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Krophia Coworks · the look</title>
-<meta name="claude:search" content="An interactive 3D model of a coworking office floor that looks like photographs: true-light pictures all round for thirteen standing spots, with rings on the floor to move from spot to spot, two views of the whole floor from above, and a simpler drawing to walk through freely. Shows long oak tables with no screens, a dark walnut strip wall with thin warm light lines and framed paintings, a deep green wall with a lit sign, a conference room, glass cabins, a lounge, a cafe and the reception. Tap anything for what it is.">
+<meta name="claude:search" content="An interactive 3D model of a coworking office floor that looks like photographs: walk anywhere by scrolling, with two fingers or with the arrow keys, or tap a ring on the floor to go there; two views of the whole floor from above, and a plain drawing of the same room. Shows long oak tables with no screens, a dark walnut strip wall with thin warm light lines and framed paintings, a deep green wall with a lit sign, a conference room, glass cabins, a lounge, a cafe and the reception. Tap anything for what it is.">
 <link rel="icon" href="data:,">
 <style>
   :root { color-scheme: light; }
@@ -181,7 +181,7 @@ class Geo {
 }
 const batches = {};          // key "group|op" or "group|tr"
 const caster = new Geo();
-function geo(g, tr, leaf) { const k = g + (tr ? '|tr' : '|op') + (leaf ? '|leaf' : ''); return batches[k] || (batches[k] = new Geo()); }
+function geo(g, tr, leaf) { const k = g + (tr ? '|tr' : '|op') + (leaf ? '|' + leaf : ''); return batches[k] || (batches[k] = new Geo()); }
 
 function addBox(G, a, b, c, e, al) {
   const x0 = a[0], x1 = b[0], y0 = a[1], y1 = b[1], z0 = a[2], z1 = b[2];   // a, b are world corners (x=u, y=up, z=plan y)
@@ -323,7 +323,7 @@ function addLeaves(G, pr) {                     // leaves inside an ellipsoid r 
 }
 function emit(pr) {
   const g = pr.g || 'main', al = pr.o === undefined ? 1 : pr.o, e = pr.e || 0, c = lin(pr.c), tr = al < 1;
-  const G = pr.tx ? null : geo(g, tr, pr.k === 'f');
+  const G = pr.tx ? null : geo(g, tr, pr.k === 'f' ? 'leaf' : pr.x ? 'box' : '');
   const cast = (pr.s === undefined ? 1 : pr.s) && !tr && !['wN', 'wS', 'wE', 'wB', 'ceil', 'floor', 'out', 'svc', 'duct', 'lamp'].includes(g);
   const run = T => {
     if (pr.k === 'b') addBox(T, W(pr.a[0], pr.a[1], pr.a[2]), W(pr.b[0], pr.b[1], pr.b[2]), c, e, al);
@@ -678,7 +678,7 @@ function makeTex(cvs) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cvs);
   gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  aniso(); return t;
+  aniso(); t.size = [cvs.width, cvs.height]; return t;
 }
 function loadPic(tex, m) {            // a picture kept inside the scene data: decode it, then swap it in for the plain placeholder
   const src = (SC.images || {})[tex.img]; if (!src) return;
@@ -847,14 +847,14 @@ function floorDirs() {                     // on the floor: away from you, and t
   return [f, V.norm(V.cross(f, [0, 1, 0]))];
 }
 function pan(dx, dy) {
-  if (showing()) { orbit(dx, dy); return; }
+  if (showing()) { const [f, r] = floorDirs(); walkBy((f[0] * dy - r[0] * dx) * 0.01, (f[2] * dy - r[2] * dx) * 0.01); return; }
   const r = V.len(V.sub(cam.tgt, cam.eye)); const [f2, right] = floorDirs();
   const k = cam.mode === 'walk' ? 0.01 : lookingDown() ? 2 * r * Math.tan(cam.fov / 2) / Math.max(1, cv.clientHeight) : r * 0.0016;   // Top view: the plan stays under the finger
   const mv = V.add(V.mul(right, -dx * k), V.mul(f2, dy * k));
   cam.eye = V.add(cam.eye, mv); cam.tgt = V.add(cam.tgt, mv); dirty = true;
 }
 function zoom(f) {
-  if (showing()) { if (!real.move) { real.lens = Math.max(0.8, Math.min(2.6, real.lens / f)); dirty = true; } return; }      // in the real look this is a zoom lens; you stay where you stand
+  if (showing()) { const [w] = floorDirs(), s = -Math.log(f) * 3; walkBy(w[0] * s, w[2] * s); return; }      // the same steps as in the drawing, only softer and with walls that stop you
   const d = V.sub(cam.tgt, cam.eye); const r = V.len(d);
   if (cam.mode === 'walk') {               // walk forward/back along the view direction, keep eye height
     const fwd = V.norm([d[0], 0, d[2]]); const step = -Math.log(f) * 3.0;
@@ -892,14 +892,14 @@ const up = e => {
   if (downAt && pts.size === 0) {
     const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
     if (moved < 6 && performance.now() - downAt[2] < 500) pickAt(e.clientX, e.clientY);
-    else if (showing()) { if (performance.now() - vel[2] < 70 && Math.hypot(vel[0], vel[1]) > 0.12) real.spin = [Math.max(-3, Math.min(3, vel[0])), Math.max(-3, Math.min(3, vel[1]))]; else markNear(); }
+    else if (showing()) { if (performance.now() - vel[2] < 70 && Math.hypot(vel[0], vel[1]) > 0.12) real.spin = [Math.max(-1.6, Math.min(1.6, vel[0])), Math.max(-1.6, Math.min(1.6, vel[1]))]; else markNear(); }
   }
   if (pts.size === 0) { drag = null; downAt = null; }
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); if (real.arriving !== undefined) return; anim = null; zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); if (real.arriving !== undefined) return; anim = null; zoom(Math.exp(e.deltaY * (e.deltaMode ? 18 : e.ctrlKey ? 5 : 1) * 0.0012)); }, { passive: false });
 const keys = new Set();
-window.addEventListener('keydown', e => { if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D'].includes(e.key)) { const q = e.key.toLowerCase(); if (showing() && !e.repeat) { if (q === 'arrowup' || q === 'w') hop(1); if (q === 'arrowdown' || q === 's') hop(-1); } if (real.arriving === undefined) keys.add(q); dirty = true; } });
+window.addEventListener('keydown', e => { if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D'].includes(e.key)) { const q = e.key.toLowerCase(); if (real.arriving === undefined) { if (!keys.has(q) && showing()) keyTap(q); keys.add(q); } dirty = true; } });
 window.addEventListener('blur', () => keys.clear());
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
@@ -1075,59 +1075,138 @@ function mark(i) { [...viewsEl.children].forEach((x, j) => x.classList.toggle('o
 const panel = document.getElementById('panel');
 document.getElementById('panelToggle').onclick = () => { if (panel.classList.toggle('open') && infoEl.style.display === 'block') infoEl.querySelector('.x').onclick(); };
 
-// ------------------------------------------------------------------ the real look: true-light pictures all round, one set for every standing spot
-// Each spot has six square pictures (look/<spot>/px nx pz nz up dn .webp) and a crisp one for every view that starts there (viewNN.webp).
-// Standing still, the pictures are shown as they are. Gliding to the next spot, they are thrown onto the model's own walls, floor and tables, so the room moves past you.
+// ------------------------------------------------------------------ the real look: true-light pictures all round, one set for every standing place
+// Each place has six square pictures (look/<place>/px nx pz nz up dn .webp) and a crisp one for every view that starts there (viewNN.webp).
+// Standing on a place, its pictures are shown as they are. Anywhere else, the pictures of the four places that see most of what you look at are thrown onto the true shapes of the room (walls, floor and tables from the model, chairs, plants and everything loose from look/shapes.bin), so you can walk wherever you like.
 const HP = new URLSearchParams(location.hash.slice(1));
 const STOPS = SC.stops || [], SPOT = {}; STOPS.forEach(s => { s.w = W(s.eye[0], s.eye[1], s.eye[2]); SPOT[s.id] = s; });
-const SMALL = Math.min(screen.width, screen.height) < 600, SIDE_MAX = SMALL ? 1536 : 4096, KEEP = SMALL ? 2 : 4;
+const SMALL = Math.min(screen.width, screen.height) < 600, SIDE_MAX = SMALL ? 1280 : 4096, KEEP = SMALL ? 4 : 6;
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;      // people who ask their device for less motion get a soft change of picture instead of a glide
-const real = { ok: STOPS.length > 0, on: STOPS.length > 0 && HP.get('look') !== 'draw', at: null, alpha: 0, want: 0, mix: 0, A: null, B: null, move: null, lens: 1, job: 0, spin: null, after: null };
-const LKC = `precision highp float; precision highp samplerCube;
-uniform samplerCube uA, uB; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform float uMix, uAlpha; out vec4 frag;
-vec3 one(samplerCube c, sampler2D t, mat3 M, vec4 Q, vec3 d){
-  vec3 k=texture(c,vec3(d.xy,-d.z)).rgb, q=d*M; vec2 p=q.xy/max(q.z,1e-4)/Q.xy, a=abs(p);
-  float w=q.z>0.0 ? smoothstep(1.0,1.0-Q.w,a.x)*smoothstep(1.0,1.0-Q.w,a.y)*Q.z : 0.0;
+const real = { ok: STOPS.length > 0, on: STOPS.length > 0 && HP.get('look') !== 'draw', at: null, alpha: 0, want: 0, A: null, src: [], move: null, job: 0, spin: null, after: null, push: [0, 0], run: [0, 0], still: 9, res: 1, slow: 0 };
+const FULL = `#version 300 es
+precision highp float; out vec2 vN; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vN=p*2.0-1.0; gl_Position=vec4(vN,0.99999,1.0); }`;
+const SOLID = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=2) in vec4 aCol; layout(location=8) in vec4 aR0; layout(location=9) in vec4 aR1; layout(location=10) in vec4 aR2; uniform mat4 uVP; uniform vec3 uOff; out vec3 vPos; out vec4 vCol; invariant gl_Position;
+void main(){ vec4 q=vec4(aPos,1.0); vCol=aCol; vPos=vec3(dot(aR0,q),dot(aR1,q),dot(aR2,q))+uOff; gl_Position=uVP*vec4(vPos,1.0); }`;      // aR0..2: where this copy stands (the room itself: as it is)
+const ONE = `#version 300 es
+precision highp float; precision highp samplerCube; precision highp samplerCubeShadow; out vec4 frag;
+vec3 one(samplerCube c, sampler2D t, mat3 M, vec4 Q, vec3 d, float soft){      // the look-around picture in the direction d, with the crisp picture on top where there is one
+  vec3 k=texture(c,vec3(d.xy,-d.z),soft).rgb; if(Q.z<=0.0) return k; vec3 q=d*M; vec2 p=q.xy/max(q.z,1e-4)/Q.xy, a=abs(p);
+  float w=q.z>0.0 ? smoothstep(1.0,1.0-Q.w,a.x)*smoothstep(1.0,1.0-Q.w,a.y)*Q.z*(1.0-min(soft,1.0)) : 0.0;
   return mix(k,texture(t,vec2(p.x*0.5+0.5,0.5-p.y*0.5)).rgb,w); }
-vec3 both(vec3 a, vec3 b){ vec3 x=one(uA,uIA,uMA,uQA,a); if(uMix<=0.0) return x; return mix(x,one(uB,uIB,uMB,uQB,b),uMix); }
 `;
-const PW = real.ok && prog(`#version 300 es
-precision highp float; uniform float uZ; out vec2 vN; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vN=p*2.0-1.0; gl_Position=vec4(vN,uZ,1.0); }`, `#version 300 es
-${LKC} precision highp samplerCubeShadow; in vec2 vN; uniform mat3 uRA, uRB; uniform samplerCubeShadow uDA, uDB; uniform float uFar;
-void main(){ vec3 a=uRA*vec3(vN,1.0), b=uRB*vec3(vN,1.0); if(uFar<0.5){ frag=vec4(both(a,b),uAlpha); return; }
-  const float r=(60.05/59.95-6.0/(59.95*14.0))*0.5+0.5;      // while gliding only the outdoors is left to this layer: a spot counts only where it really looks out of a window
-  float sa=texture(uDA,vec4(a,r)), sb=texture(uDB,vec4(b,r)), wa=(1.0-uMix)*(sa+0.004), wb=uMix*(sb+0.004); vec3 c=(one(uA,uIA,uMA,uQA,a)*wa+one(uB,uIB,uMB,uQB,b)*wb)/max(wa+wb,1e-5);
-  vec3 haze=mix(vec3(0.67,0.72,0.62),vec3(0.935,0.945,0.945),smoothstep(-0.17,-0.01,normalize(a).y));      // where neither spot looks out: plain haze over the trees instead of a ghost of some desk
-  frag=vec4(mix(haze,c,smoothstep(0.02,0.3,max(sa,sb))),uAlpha); }`);
-const PG = real.ok && prog(`#version 300 es
-layout(location=0) in vec3 aPos; uniform mat4 uVP; out vec3 vPos; void main(){ vPos=aPos; gl_Position=uVP*vec4(aPos,1.0); }`, `#version 300 es
-${LKC} precision highp samplerCubeShadow; in vec3 vPos; uniform vec3 uEA, uEB; uniform samplerCubeShadow uDA, uDB; uniform float uT;
-float sees(samplerCubeShadow c, vec3 d, vec3 n){ vec3 a=abs(d); float m=max(a.x,max(a.y,a.z)), g=max(abs(dot(n,d))/length(d),0.05), z=max(m-0.02-uT*4.0*m/g,0.06), r=(60.05/59.95-6.0/(59.95*z))*0.5+0.5;
+const NEAR = 0.12, FAR = 60, DEP = `(${((FAR + NEAR) / (FAR - NEAR)).toFixed(6)}-${(2 * FAR * NEAR / (FAR - NEAR)).toFixed(6)}/(`, DEQ = `))*0.5+0.5`;      // DEP z DEQ: how deep a distance z is in the pictures of what a place sees
+const LIT = `vec3 lit(vec3 c, float g){ vec3 l=c*c; l=l/(1.03-l)*g; return sqrt(1.03*l/(1.0+l)); }      // the same picture taken a little lighter or darker
+`;
+const drawer = (...a) => { if (!real.ok) return null; try { return prog(...a); } catch (e) { console.warn('The real look does not run here:', e.message); real.ok = real.on = false; return null; } };      // a browser that cannot manage it shows the simple drawing, which walks the same way
+const P1 = drawer(FULL, ONE + `in vec2 vN; uniform mat3 uR; uniform samplerCube uA; uniform sampler2D uIA; uniform mat3 uMA; uniform vec4 uQA; uniform float uAlpha;
+void main(){ frag=vec4(one(uA,uIA,uMA,uQA,uR*vec3(vN,1.0),0.0),uAlpha); }`);
+const PW = drawer(FULL, ONE + LIT + `in vec2 vN; uniform mat3 uR; uniform samplerCube uA, uOA, uOB; uniform sampler2D uIA; uniform mat3 uMA; uniform vec4 uQA; uniform samplerCubeShadow uDA; uniform vec3 uEye, uPA, uPB; uniform vec4 uOut; uniform float uAlpha;
+void main(){ vec3 d=uR*vec3(vN,1.0); const float r=${DEP}14.0${DEQ};      // what lies outdoors: clean pictures taken outside the windows, as if painted on walls 15 m from the house
+  vec3 haze=mix(vec3(0.67,0.72,0.62),vec3(0.935,0.945,0.945),smoothstep(-0.17,-0.01,normalize(d).y)), g=d+vec3(equal(d,vec3(0.0)))*1e-5, t=(mix(vec3(-15.0,-9.6,-15.0),vec3(23.0,60.0,47.0),step(vec3(0.0),g))-uEye)/g; vec3 p=uEye+d*min(t.x,min(t.y,t.z)), o=haze;
+  if(uOut.x>0.5){ vec3 a=p-uPA, b=p-uPB; o=mix(texture(uOA,vec3(a.xy,-a.z)).rgb,texture(uOB,vec3(b.xy,-b.z)).rgb,uOut.y); o=lit(o,uOut.z); }
+  vec3 e=normalize(d), u=normalize(cross(e,vec3(0.31,0.87,0.38)))*0.006, v=cross(e,u); float s=uOut.w>0.0 ? texture(uDA,vec4(e,r))*texture(uDA,vec4(e+u,r))*texture(uDA,vec4(e-u,r))*texture(uDA,vec4(e+v,r))*texture(uDA,vec4(e-v,r)) : 0.0;      // close to a place: its own picture of it, where it looks out of a window
+  frag=vec4(mix(o,one(uA,uIA,uMA,uQA,d,0.0),s*uOut.w),uAlpha); }`);
+const PG = drawer(SOLID, ONE.replace('es\n', SMALL ? 'es\n#define FAR_ROUND 7\n#define FAR_GROW 1.6\n' : 'es\n#define WIDE\n#define FAR_ROUND 12\n#define FAR_GROW 1.32\n') + LIT + `uniform samplerCube uA, uB, uC, uD; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform samplerCubeShadow uDA, uDB, uDC, uDD; uniform vec4 uW, uG, uV; uniform float uAlpha, uT, uLevel, uSlack; uniform float uFew; in vec3 vPos; in vec4 vCol; uniform vec3 uEA, uEB, uEC, uED, uEye, uTone;
+float front(vec3 d, vec3 n){ return uSlack>0.0 ? 1.0 : smoothstep(0.0,0.06,-dot(n,d)/length(d)); }      // does the place look at this side of it, not at the back? (a leaf counts from both sides)
+float sees(samplerCubeShadow c, vec3 d, vec3 n){ float f=front(d,n); if(f<=0.0) return 0.0; vec3 a=abs(d); float m=max(a.x,max(a.y,a.z)), g=max(abs(dot(n,d))/length(d),0.05), z=max(m-0.02-uSlack-uT*4.0*m/g,0.13), r=${DEP}z${DEQ};
   vec3 t=normalize(cross(d,vec3(0.31,0.87,0.38)))*m*uT*2.4, b=normalize(cross(d,t))*m*uT*2.4;      // a little inwards of every outline, so the bright rim of a lamp does not stay behind on the wall
-  return texture(c,vec4(d,r))*texture(c,vec4(d+t,r))*texture(c,vec4(d-t,r))*texture(c,vec4(d+b,r))*texture(c,vec4(d-b,r)); }
-void main(){ vec3 a=vPos-uEA, b=vPos-uEB, n=normalize(cross(dFdx(vPos),dFdy(vPos))); float la=dot(a,a), lb=dot(b,b), qa=sqrt(max(abs(dot(n,a)),0.03*sqrt(la)))/pow(la,0.75), qb=sqrt(max(abs(dot(n,b)),0.03*sqrt(lb)))/pow(lb,0.75), q=qa+qb;      // the spot that sees a surface nearer and straighter on counts for more
-  float wa=(1.0-uMix)*(sees(uDA,a,n)*qa/q+0.002), wb=uMix*(sees(uDB,b,n)*qb/q+0.002);
-  frag=vec4((one(uA,uIA,uMA,uQA,a)*wa+one(uB,uIB,uMB,uQB,b)*wb)/(wa+wb),uAlpha); }`);
-const PD = real.ok && prog(`#version 300 es
-layout(location=0) in vec3 aPos; uniform mat4 uVP; void main(){ gl_Position=uVP*vec4(aPos,1.0); }`, `#version 300 es
+  float s=texture(c,vec4(d,r))*texture(c,vec4(d+t,r))*texture(c,vec4(d-t,r))*texture(c,vec4(d+b,r))*texture(c,vec4(d-b,r));
+#ifdef WIDE
+  if(s>0.0){ vec3 p=(t+b)*2.6, q=(t-b)*2.6; s*=0.06+0.235*(texture(c,vec4(d+p,r))+texture(c,vec4(d-p,r))+texture(c,vec4(d+q,r))+texture(c,vec4(d-q,r))); }      // close to an outline another place takes over softly
+#endif
+  return s*f; }
+float good(vec3 a, vec3 v, vec3 n){ float la=length(a), lv=length(v); return sqrt(max(abs(dot(n,a))/la,0.03))*min(lv/la,1.5)/(0.08+1.0-dot(a,v)/(la*lv)); }      // seen from nearer, straighter on and from more the same side as you do: counts for more
+float shift(vec3 a, vec3 e){ return length(uEye-e)/length(a); }                // how far something has moved against the picture since that place
+float lost(float s){ return 1.0-smoothstep(0.0,0.03,s); }
+float soft(float k){ return clamp(log2(max(k*980.0,1.0)),0.0,6.0); }
+float level(vec3 a, vec3 x, vec3 y){ float d=dot(a,a); x-=a*(dot(a,x)/d); y-=a*(dot(a,y)/d); return max(0.0,0.5*log2(max(dot(x,x),dot(y,y))/d)+9.9); }      // how fine a picture is needed here
+void beside(inout vec4 q, samplerCube p, samplerCubeShadow c, vec3 a, vec3 n, float wt, float g, float j, vec3 own){      // the same surface a little to the side, where the place does see it: an inch and a half away, then farther and farther round
+  wt*=front(a,n); if(wt<=0.0) return; vec3 T=normalize(cross(n,abs(n.y)<0.9 ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0))), B=cross(n,T); float R=0.036*(1.0+0.4*fract(j*7.13));      // j: every point of the picture looks round in its own direction, so no outlines show
+
+#define ROUND(N,GROW) for(int i=0;i<N;i++){ float f=2.39996*float(i)+6.28318*j; vec3 o=a+(T*cos(f)+B*sin(f))*R, b=abs(o); float m=max(b.x,max(b.y,b.z)), e=0.03+0.004*m, y=${DEP}max(m-e,0.13)${DEQ}, z=${DEP}m+e${DEQ}, s=texture(c,vec4(o,y)); if(s>0.02){ s*=1.0-texture(c,vec4(o,z)); if(s>0.02){ vec3 h=lit(textureLod(p,vec3(o.xy,-o.z),4.0+0.17*float(i)).rgb,g); vec3 d=h-own; q+=vec4(h,1.0)*(s*wt/(R*(R+0.12)*(0.25+1.2*dot(h,vec3(0.3,0.6,0.1)))*(0.15+6.0*dot(d,d)))); } } R*=GROW; }      /* what looks like the thing's own colour counts for more, so a dark strip in a light table stays dark; and bright neighbours count for less */
+  if(uFew>0.5) ROUND(5,1.5) else ROUND(FAR_ROUND,FAR_GROW) }
+void main(){ vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y)), a=vPos-uEA, c, x, xb=vec3(0.0); if(dot(n,v)>0.0) n=-n;
+  float s=sees(uDA,a,n), h=lost(s), k=shift(a,uEA), wa=s>0.0 ? s*good(a,v,n) : 0.0, wb=0.0, most=s, same=s*uV.x, t=uW.x*wa, w;
+  x=lit(one(uA,uIA,uMA,uQA,a,h*soft(k)),uG.x); c=x*t;
+  if(uW.y+uW.z>0.0){ a=vPos-uEB; s=sees(uDB,a,n); most=max(most,s); same=max(same,s*uV.y); xb=lit(one(uB,uIB,uMB,uQB,a,0.0),uG.y); if(s>0.0){ wb=s*good(a,v,n); w=uW.y*wb; c+=xb*w; t+=w; } }
+  float need=1.0-smoothstep(0.25,0.8,t);                                       // the two best places do not show this spot well: ask the next two as well
+  if(need>0.0){ w=need*uW.z; c+=(x*wa+xb*wb)*w; t+=(wa+wb)*w;
+    if(uW.z>0.0){ a=vPos-uEC; s=sees(uDC,a,n); most=max(most,s); same=max(same,s*uV.z); if(s>0.0){ w=need*uW.z*s*good(a,v,n); c+=lit(textureLod(uC,vec3(a.xy,-a.z),level(a,X,Y)).rgb,uG.z)*w; t+=w; } }
+    if(uW.w>0.0){ a=vPos-uED; s=sees(uDD,a,n); most=max(most,s); same=max(same,s*uV.w); if(s>0.0){ w=need*uW.w*s*good(a,v,n); c+=lit(textureLod(uD,vec3(a.xy,-a.z),level(a,X,Y)).rgb,uG.w)*w; t+=w; } } }
+  h=lost(most); c/=max(t,1e-5); float g=lost(same);
+  vec3 own=vCol.rgb*vec3(1.07,1.0,0.86)*uTone*uLevel*mix(0.25,1.0,smoothstep(0.15,1.25,vPos.y))*(abs(n.y)>0.6 && vPos.y<uEye.y ? 1.2 : 0.9); own=pow(own*1.2/(1.0+own*0.35),vec3(1.0/2.2));      // the thing's own plain colour in this light
+  vec4 q=vec4(0.0); vec2 o=mod(floor(gl_FragCoord.xy),2.0); if(dFdx(o.x)<0.0) o.x=1.0-o.x; if(dFdy(o.y)<0.0) o.y=1.0-o.y;
+  if(g>0.0 && k>0.02 && uFew<1.5){                                              // no place sees this spot: look for its colour right beside it. Four neighbouring points of the picture look in different directions and share what they find
+    float j=0.25*(o.x+2.0*o.y)+0.25*fract(52.9829189*fract(dot(floor(gl_FragCoord.xy*0.5),vec2(0.06711056,0.00583715)))); beside(q,uA,uDA,vPos-uEA,n,(uW.x+uW.z)*uV.x,uG.x,j,own); beside(q,uB,uDB,vPos-uEB,n,(uW.y+uW.z)*uV.y,uG.y,j,own);
+    if(q.a<30.0*uW.x){ beside(q,uC,uDC,vPos-uEC,n,uW.z*uV.z,uG.z,j,own); beside(q,uD,uDD,vPos-uED,n,uW.w*uV.w,uG.w,j,own); } }
+  q+=0.5*dFdx(q)*(1.0-2.0*o.x); q+=0.5*dFdy(q)*(1.0-2.0*o.y);
+  if(g>0.0 || vCol.a<0.5){
+    if(g>0.0 && k>0.02){                                                        // its colour comes from there, or else it is the thing's own plain colour; just off a place the blurred picture will do
+      vec3 e=q.rgb/max(q.a,1e-4); c=mix(c,e,g*(1.0-h)*smoothstep(8.0,45.0,q.a)*smoothstep(0.02,0.10,k));     // seen through a glass wall only, with clean colour a hand's breadth away: take that
+      x=mix(x,mix(own,e,smoothstep(0.0,3.0,q.a)),smoothstep(0.02,0.10,k)); }
+    c=mix(c,x,h); c=mix(c,own,0.8*(1.0-vCol.a)*smoothstep(0.02,0.25,k)); }          // black mesh lets the room behind shine through in the pictures; from elsewhere it is simply dark
+  frag=vec4(c,uAlpha); }`);
+const PD = drawer(SOLID, `#version 300 es
 precision mediump float; void main(){}`);
+gl.vertexAttrib4f(8, 1, 0, 0, 0); gl.vertexAttrib4f(9, 0, 1, 0, 0); gl.vertexAttrib4f(10, 0, 0, 1, 0);
 const lookVAO = gl.createVertexArray(), blank = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D, blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 
 const noteEl = document.getElementById('note'); let noteTimer = 0;
 function note(t, ms) { clearTimeout(noteTimer); noteEl.textContent = t || ''; noteEl.style.display = t ? 'block' : 'none'; if (t && ms) noteTimer = setTimeout(() => note(''), ms); }
 const nextFrame = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+const unpack = el => { const b = atob(el.textContent.trim()), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };      // the one-file copy carries its pictures inside
 async function bitmap(path, max) {                // one picture, unpacked away from the page's own work
   const el = document.getElementById('look/' + path); let blob;
-  if (el) { const b = atob(el.textContent.trim()), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); blob = new Blob([a], { type: 'image/webp' }); }      // the one-file copy carries its pictures inside
+  if (el) blob = new Blob([unpack(el)], { type: 'image/webp' });
   else { const r = await fetch('look/' + path + '.webp'); if (!r.ok) throw new Error(path + ' ' + r.status); blob = await r.blob(); }
   let pic; try { pic = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { pic = new Image(); pic.src = URL.createObjectURL(blob); await pic.decode(); }
   if (pic.width <= max) return pic;
   const c = document.createElement('canvas'), k = max / pic.width; c.width = max; c.height = Math.round(pic.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(pic, 0, 0, c.width, c.height); return c;
 }
 const smooth = (T) => { gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); };
+
+// ---- the true shapes of everything loose in the room, lighter than the ones the pictures were drawn with
+let things = null, thingsDone = !real.ok;
+async function loadThings() {
+  try {
+    const el = document.getElementById('look/shapes'); let B; if (el) B = unpack(el); else { const r = await fetch('look/shapes.bin'); if (!r.ok) throw new Error('shapes ' + r.status); B = new Uint8Array(await r.arrayBuffer()); }
+    const buf = B[0] === 31 && B[1] === 139 ? await new Response(new Blob([B]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : B.buffer, U = new Uint8Array(buf), n = new DataView(buf).getUint32(0, true), { tones, kinds: H } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+    let at = 4 + n, nv = 0, nt = 0, nk = 0, vi = 0, ii = 0; for (const h of H) { nv += h.v * 3; nt += h.t * 3; nk += h.k; } const P0 = at + nk * 48, I0 = P0 + 2 * nv, T = tones.map(h => [...lin(h).map(v => Math.round(v * 255)), h === '#17181B' ? 0 : 255]);      // #17181B: the black mesh of the meeting chairs
+    let ci = I0 + 2 * nt;
+    things = H.map(h => {
+      const M = new Float32Array(buf.slice(at, at + h.k * 48)), p = new Uint16Array(h.v * 4), ix = new Uint16Array(h.t * 3), mid = [0, 0, 0]; at += h.k * 48;
+      for (let a = 0; a < 3; a++) { let q = 0, lo = 65535, hi = 0; for (let i = 0; i < h.v; i++, vi++) { const z = U[P0 + vi] | U[P0 + nv + vi] << 8; q = (q + (z & 1 ? -((z + 1) >> 1) : z >> 1)) & 65535; p[i * 4 + a] = q; if (q < lo) lo = q; if (q > hi) hi = q; } mid[a] = (lo + hi) / 2; }
+      let top = 0; for (let i = 0; i < ix.length; i++, ii++) { const c = U[I0 + ii] | U[I0 + nt + ii] << 8; ix[i] = top - c; if (!c) top++; }
+      const hue = new Uint8Array(h.v * 4); for (let i = 0; i < h.v; i++, ci++) hue.set(T[U[ci]], i * 4);
+      const vao = gl.createVertexArray(), pb = gl.createBuffer(), hb = gl.createBuffer(), xb = gl.createBuffer(), mb = gl.createBuffer(), C = []; gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, p, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, 8, 0); gl.bindBuffer(gl.ARRAY_BUFFER, hb); gl.bufferData(gl.ARRAY_BUFFER, hue, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 4, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, xb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mb); gl.bufferData(gl.ARRAY_BUFFER, M, gl.DYNAMIC_DRAW); for (let r = 0; r < 3; r++) { gl.enableVertexAttribArray(8 + r); gl.vertexAttribPointer(8 + r, 4, gl.FLOAT, false, 48, r * 16); gl.vertexAttribDivisor(8 + r, 1); } gl.bindVertexArray(null);
+      for (let i = 0; i < h.k; i++) for (let r = 0; r < 3; r++) { const o = i * 12 + r * 4; C.push(M[o] * mid[0] + M[o + 1] * mid[1] + M[o + 2] * mid[2] + M[o + 3]); }
+      return { n: h.n, leaf: /broad|palm|plants|hanging|mini|tree/.test(h.n), vao, mb, M, C, r: h.r, k: h.k, count: ix.length, now: new Float32Array(M.length) };
+    });
+  } catch (e) { things = null; }                 // without them the plain box shapes of the drawing do the job
+  for (const m of panelMeshes) m.tone = toneOf(m.tex, m.tint); thingsDone = true; dirty = true;
+}
+function toneOf(t, k) {                           // the average colour of a surface picture
+  const f = gl.createFramebuffer(), px = new Uint8Array(4); if (!t.size) return [0.3, 0.3, 0.3]; gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, Math.floor(Math.log2(Math.max(...t.size)))); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f);
+  return [0, 1, 2].map(i => s2l(px[i] / Math.max(1, px[3])) * (k ? k[i] : 1));
+}
+function drawThings(VP, slack, off) {             // only the copies that can be in the picture. Leaves are drawn a little fatter into what a place sees (off), and may then lie a little deeper themselves (slack): the pictures have finer leaves than these shapes
+  const R = i => [VP[i], VP[4 + i], VP[8 + i], VP[12 + i]], w = R(3), F = []; for (const i of [0, 1]) for (const s of [1, -1]) { const p = R(i).map((v, j) => w[j] + s * v), l = Math.hypot(p[0], p[1], p[2]); F.push(p.map(v => v / l)); }
+  for (const t of things) {
+    let n = 0; for (let i = 0; i < t.k; i++) { const x = t.C[i * 3], y = t.C[i * 3 + 1], z = t.C[i * 3 + 2]; let ok = true; for (const p of F) if (p[0] * x + p[1] * y + p[2] * z + p[3] < -t.r) { ok = false; break; } if (ok) { for (let j = 0; j < 12; j++) t.now[n * 12 + j] = t.M[i * 12 + j]; n++; } }
+    if (!n) continue; gl.bindVertexArray(t.vao); gl.bindBuffer(gl.ARRAY_BUFFER, t.mb); gl.bufferData(gl.ARRAY_BUFFER, t.now.subarray(0, n * 12), gl.DYNAMIC_DRAW); if (slack) { gl.uniform1f(slack, t.leaf ? 0.035 : 0); gl.uniform1f(PG.u.uFew, t.r < 0.3 ? 2 : 1); } gl.drawElementsInstanced(gl.TRIANGLES, t.count, gl.UNSIGNED_SHORT, 0, n);
+    if (off && t.leaf) { for (const o of off) { gl.uniform3fv(PD.u.uOff, o); gl.drawElementsInstanced(gl.TRIANGLES, t.count, gl.UNSIGNED_SHORT, 0, n); } gl.uniform3f(PD.u.uOff, 0, 0, 0); }
+  }
+  if (slack) gl.uniform1f(slack, 0);
+}
+const outs = []; async function loadOuts() {      // the view outside the windows without the room in front of it, from three points along the house
+  for (const q of SC.outdoors || []) try { const S = { id: q.id, e: W(q.eye[0], q.eye[1], q.eye[2]) }; S.tex = await cubeOf(q.id, SMALL ? 512 : 1024); outs.push(S); dirty = true; } catch (e) { }
+}
 const each = m => { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); };
-const standOut = (() => {                         // things that are flat pictures in the drawing but really stand out from the wall: the name sign and the lit letters (only used while gliding)
+const standOut = (() => {                         // things that are flat pictures in the drawing but really stand out from the wall: the name sign and the lit letters; and the frosted and ribbed glass, which nobody sees through clearly
   const G = new Geo(), white = [1, 1, 1];
   for (const pn of (SC.panels || [])) {
     if (pn.tex.k !== 'trapsign' && pn.tex.k !== 'neon') continue;
@@ -1136,38 +1215,69 @@ const standOut = (() => {                         // things that are flat pictur
     if (pn.tex.k === 'neon') { const h = pn.z[1] - pn.z[0]; G.quad(at(0, 0, 0.022), at(L, 0, 0.022), at(L, h, 0.022), at(0, h, 0.022), nw, white, 0, 1); continue; }      // the lit letters stand nearly an inch off the wall
     const P = pn.tex.poly, f = P.map(p => at(p[0], p[1], 0.084)), b = P.map(p => at(p[0], p[1], 0.05)); G.quad(f[0], f[1], f[2], f[3], nw, white, 0, 1); f.forEach((q, i) => { const j = (i + 1) % 4; G.quad(q, f[j], b[j], b[i], nw, white, 0, 1); });
   }
-  for (const p of SC.prims) {                     // the glass walls along the corridor, their frosted bands and the ribbed café glass: thrown on as one flat picture, or what stands behind them would break into pieces
-    if (p.k !== 'b' || !(p.o < 1)) continue; const a = p.a, b = p.b, c = p.c.toUpperCase(), film = c === '#F3F6F5' || c === '#DCE9E6', side = b[0] - a[0] < 0.05, front = Math.abs(a[1] - 4.511) < 0.01; if (!film && !(c === '#CFE5E8' && p.o < 0.15 && a[0] > 3 && b[1] < 8 && (side || front))) continue;
-    if (side) { const x = (a[0] + b[0]) / 2; G.quad(W(x, a[1], a[2]), W(x, b[1], a[2]), W(x, b[1], b[2]), W(x, a[1], b[2]), [1, 0, 0], white, 0, 1); } else { const y = (a[1] + b[1]) / 2; G.quad(W(a[0], y, a[2]), W(b[0], y, a[2]), W(b[0], y, b[2]), W(a[0], y, b[2]), [0, 0, 1], white, 0, 1); }
+  for (const p of SC.prims) {
+    if (p.k !== 'b' || !(p.o < 1)) continue; const a = p.a, b = p.b, c = p.c.toUpperCase(); if (c !== '#F3F6F5' && c !== '#DCE9E6') continue;
+    if (b[0] - a[0] < 0.05) { const x = (a[0] + b[0]) / 2; G.quad(W(x, a[1], a[2]), W(x, b[1], a[2]), W(x, b[1], b[2]), W(x, a[1], b[2]), [1, 0, 0], white, 0, 1); } else { const y = (a[1] + b[1]) / 2; G.quad(W(a[0], y, a[2]), W(b[0], y, a[2]), W(b[0], y, b[2]), W(a[0], y, b[2]), [0, 0, 1], white, 0, 1); }
   }
   return upload(G);
 })();
-function solids() { for (const k in meshes) { const [g, pass, leaf] = k.split('|'); if (pass === 'op' && !leaf && g !== 'out') each(meshes[k]); } panelMeshes.forEach(each); each(standOut); }
-const SEE = SMALL ? 512 : 1024;
-function seen(S) {                                // what a spot can see: the distance to the nearest solid thing all round it. While gliding, a picture is only thrown onto things its own spot sees, so nothing shows twice
-  const T = gl.TEXTURE_CUBE_MAP, t = gl.createTexture(), fb = gl.createFramebuffer(), e = SPOT[S.id].w, P = M.persp(Math.PI / 2, 1, 0.05, 60), U = [0, -1, 0];
-  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(T, t); gl.texStorage2D(T, 1, gl.DEPTH_COMPONENT24, SEE, SEE); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(T, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.viewport(0, 0, SEE, SEE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.useProgram(PD.p);
-  [[1, 0, 0, U], [-1, 0, 0, U], [0, 1, 0, [0, 0, 1]], [0, -1, 0, [0, 0, -1]], [0, 0, 1, U], [0, 0, -1, U]].forEach(([x, y, z, u], i) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, t, 0); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(PD.u.uVP, false, M.mul(P, M.lookAt(e, [e[0] + x, e[1] + y, e[2] + z], u))); solids(); });
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); S.depth = t; dirty = true;
+function solids(VP, tone, slack, off) {
+  const as = c => { if (tone) gl.uniform3fv(tone, c); }; as([1, 1, 1]); if (things) { drawThings(VP, slack, off); } if (slack) gl.uniform1f(PG.u.uFew, 0);      // how far round a hidden spot is searched: walls, floors and tables farther than small loose things
+ 
+  for (const k in meshes) { const [, pass, leaf] = k.split('|'); if (pass === 'op' && (!leaf || leaf === 'box' && !things)) each(meshes[k]); } for (const m of panelMeshes) { as(m.tone || [0.3, 0.3, 0.3]); each(m); } as([0.5, 0.5, 0.5]); each(standOut);
 }
-const sets = new Map();                           // spots whose pictures are in memory
+const SEE = SMALL ? 512 : 1024, SORTS = (() => { const x = gl.getExtension('WEBGL_debug_renderer_info'); return /apple/i.test(String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); })();      // Apple's chips leave out hidden things by themselves; for the others the distances are drawn first
+const FACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];
+function seen(S, one) {                           // what a place can see: the distance to the nearest solid thing all round it. A picture is only thrown onto things its own place sees, so nothing shows twice. one: a single side at a time
+  const T = gl.TEXTURE_CUBE_MAP, e = SPOT[S.id].w, P = M.persp(Math.PI / 2, 1, NEAR, FAR);
+  if (!S.net) { const t = S.net = gl.createTexture(); S.side = 0; gl.activeTexture(gl.TEXTURE7); gl.bindTexture(T, t); gl.texStorage2D(T, 1, gl.DEPTH_COMPONENT16, SEE, SEE); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(T, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); }
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.viewport(0, 0, SEE, SEE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.useProgram(PD.p);
+  do { const [f, u] = FACES[S.side], r = V.cross(f, u), vp = M.mul(P, M.lookAt(e, V.add(e, f), u)), k = 0.007, off = [V.mul(r, k), V.mul(r, -k), V.mul(u, k), V.mul(u, -k)]; gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_CUBE_MAP_POSITIVE_X + S.side, S.net, 0); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(PD.u.uVP, false, vp); solids(vp, null, null, off); } while (++S.side < 6 && !one);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); if (S.side > 5) { S.depth = S.net; dirty = true; }
+}
+async function cubeOf(id, max) {                  // six pictures become one look-around picture
+  const names = ['px', 'nx', 'pz', 'nz', 'up', 'dn'], pics = await Promise.all(names.map(f => bitmap(id + '/' + f, max))), n = pics[0].width, T = gl.TEXTURE_CUBE_MAP;
+  const slot = [gl.TEXTURE_CUBE_MAP_POSITIVE_X, gl.TEXTURE_CUBE_MAP_NEGATIVE_X, gl.TEXTURE_CUBE_MAP_NEGATIVE_Z, gl.TEXTURE_CUBE_MAP_POSITIVE_Z, gl.TEXTURE_CUBE_MAP_POSITIVE_Y, gl.TEXTURE_CUBE_MAP_NEGATIVE_Y];   // inside a cube texture left and right are swapped, so front and back change places (see one() above)
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.texStorage2D(T, 1 + Math.floor(Math.log2(n)), gl.RGBA8, n, n); smooth(T);
+  for (let i = 0; i < 6; i++) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texSubImage2D(slot[i], 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, pics[i]); if (pics[i].close) pics[i].close(); gl.activeTexture(gl.TEXTURE0); await nextFrame(); }
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.generateMipmap(T); gl.activeTexture(gl.TEXTURE0); await nextFrame(); return t;
+}
+const sets = new Map();                           // places whose pictures are in memory
 function loadSpot(id) {
-  let S = sets.get(id); if (S) { S.used = performance.now(); return S.ready; }
-  S = { id, used: performance.now(), tex: null, crisp: new Map(), show: null, k: 0 }; sets.set(id, S);
+  let S = sets.get(id); if (S) return S.ready;
+  S = { id, tex: null, depth: null, net: null, side: 0, out: false, fade: 0, crisp: new Map(), show: null, k: 0 }; sets.set(id, S);
   S.ready = (async () => {
-    const names = ['px', 'nx', 'pz', 'nz', 'up', 'dn'], pics = await Promise.all(names.map(f => bitmap(id + '/' + f, SIDE_MAX))), n = pics[0].width, T = gl.TEXTURE_CUBE_MAP;
-    const slot = [gl.TEXTURE_CUBE_MAP_POSITIVE_X, gl.TEXTURE_CUBE_MAP_NEGATIVE_X, gl.TEXTURE_CUBE_MAP_NEGATIVE_Z, gl.TEXTURE_CUBE_MAP_POSITIVE_Z, gl.TEXTURE_CUBE_MAP_POSITIVE_Y, gl.TEXTURE_CUBE_MAP_NEGATIVE_Y];   // inside a cube texture left and right are swapped, so front and back change places (see one() above)
-    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.texStorage2D(T, 1 + Math.floor(Math.log2(n)), gl.RGBA8, n, n); smooth(T);
-    for (let i = 0; i < 6; i++) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texSubImage2D(slot[i], 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, pics[i]); if (pics[i].close) pics[i].close(); gl.activeTexture(gl.TEXTURE0); await nextFrame(); }
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.generateMipmap(T); gl.activeTexture(gl.TEXTURE0); await nextFrame(); seen(S); S.tex = t; return S;
+    S.tex = await cubeOf(id, SIDE_MAX); dirty = true; return S;
   })();
-  S.ready.catch(() => sets.delete(id));
+  S.ready.catch(e => { sets.delete(id); if (/404$|undefined/.test(e.message)) SPOT[id].gone = 9; else SPOT[id].later = performance.now() + 4000; });
   return S.ready;
 }
-function tidy() {                                 // lets go of the spots not visited for the longest time
-  const keep = new Set([real.at, real.A && real.A.id, real.B && real.B.id]), L = [...sets.values()].filter(s => s.tex && !keep.has(s.id)).sort((a, b) => a.used - b.used);
-  while (sets.size > KEEP && L.length) { const s = L.shift(); gl.deleteTexture(s.tex); gl.deleteTexture(s.depth); for (const c of s.crisp.values()) if (c.tex) gl.deleteTexture(c.tex); sets.delete(s.id); }
+const away = (p, s) => V.len(V.sub(p, s.w)) * (blocked(p, s.w, 0) ? 3.5 : 1);      // how far a place is; one behind a solid wall counts as much farther
+function clear(u0, y0, u1, y1) {                  // nothing solid in between, seen from above
+  const L = Math.hypot(u1 - u0, y1 - y0) || 1e-6, a = (u1 - u0) / L, b = (y1 - y0) / L; let t = 0; for (let i = 0; i < 90 && t < L; i++) { const g = gap(u0 + a * t, y0 + b * t); if (g < 0.02) return false; t += Math.max(g * 0.95, 0.03); } return true;
+}
+function ahead(e) {                               // points in the part of the room you are looking at, up to the first wall
+  const d = V.sub(cam.tgt, cam.eye), yaw = Math.atan2(d[0], d[2]), half = Math.min(1.1, Math.atan(Math.tan(cam.fov / 2) * Math.max(0.7, cv.clientWidth / Math.max(1, cv.clientHeight)))), out = [];
+  for (let i = 0; i < 9; i++) { const a = yaw + (i / 4 - 1) * half * 0.95, x = Math.sin(a), z = Math.cos(a); let t = 0; for (let j = 0; j < 60 && t < 14; j++) { const g = gap(e[0] + x * t, e[2] + z * t); if (g < 0.03) break; t += Math.max(g, 0.04); } for (const q of [0.25, 0.55, 0.96]) out.push([e[0] + x * t * q, e[2] + z * t * q]); }
+  return out;
+}
+function worth(s, e, pts, see) {                       // how much of that a place sees, and from how much the same side as you
+  let sum = 0; pts.forEach(([u, y], i) => { const ax = u - s.w[0], ay = y - s.w[2], vx = u - e[0], vy = y - e[2], la = Math.hypot(ax, ay, 0.5), lv = Math.hypot(vx, vy, 0.5), w = clear(s.w[0], s.w[2], u, y) ? Math.min(lv / la, 1.5) / (0.08 + 1 - (ax * vx + ay * vy + 0.25) / (la * lv)) : 0; if (see) see[i] = w; sum += w; }); return sum / pts.length;
+}
+function drop(S) { gl.deleteTexture(S.tex); if (S.net) gl.deleteTexture(S.net); for (const c of S.crisp.values()) if (c.tex) gl.deleteTexture(c.tex); sets.delete(S.id); }
+function tidy() {                                 // lets go of the places that matter least from here; one that is still in the picture fades out first
+  const m = real.move, keep = new Set([real.still < 0.3 ? null : real.at, real.A && real.A.id, ...(m ? [m.id, m.A && m.A.id, ...(m.src || []).map(q => q[0].id)] : [])]), used = new Set(real.src.map(q => q[0].id)), rank = S => SPOT[S.id].rank || 0;
+  for (const S of [...sets.values()]) if (S.out && !(S.fade > 0 && used.has(S.id)) && !keep.has(S.id)) drop(S);
+  const L = [...sets.values()].filter(S => S.tex && !S.out), over = L.length - KEEP; if (over > 0) for (const S of L.filter(S => !keep.has(S.id)).sort((p, q) => rank(p) - rank(q)).slice(0, over)) if (used.has(S.id)) S.out = true; else drop(S);
+}
+let fetching = 0, ranked = 0;
+function feed(dt) {                               // fetches the pictures of the places around you, the ones that see most of what lies ahead first
+  if (thingsDone) for (const S of sets.values()) if (S.tex && !S.depth) { seen(S, true); if (!S.depth) dirty = true; break; }
+  if (real.alpha < 1) return; const walking = real.still < 0.3; ranked += dt;
+  if (ranked > 0.2) { ranked = 0; const p = [cam.eye[0] + real.run[0] * 0.7 + real.push[0], cam.eye[1], cam.eye[2] + real.run[1] * 0.7 + real.push[1]], pts = ahead(p); for (const s of STOPS) { const d = Math.max(0.3, V.len(V.sub(p, s.w))); s.rank = d > 12 ? 0 : (worth(s, p, pts) + (d < 5 && clear(p[0], p[2], s.w[0], s.w[2]) ? 1.2 : 0.02)) / (d * d); } }
+  const now = performance.now(), L = STOPS.filter(s => !(s.gone > 1) && !(s.later > now) && s.rank > 0).sort((a, b) => b.rank - a.rank), have = [...sets.values()].filter(S => S.tex && !S.out && S !== real.A), low = have.length >= KEEP - 1 ? Math.min(...have.map(S => SPOT[S.id].rank || 0)) : 0;
+  tidy(); for (const s of L.slice(0, KEEP - 1)) { const S = sets.get(s.id); if (S) { S.out = false; continue; } if (fetching >= (walking ? 2 : 1)) break; if (s.rank < low * 1.25) continue; fetching++; loadSpot(s.id).catch(() => {}).then(() => { fetching--; tidy(); }); }
+  const best = real.src.length ? SPOT[real.src[0][0].id].rank || 0 : 0, wait = !real.move && L.length && walking && !sets.get(L[0].id)?.tex && best < L[0].rank * 0.2; real.wait = wait ? (real.wait || 0) + dt : 0; if (real.wait > 0.5) { note('Loading the real look…'); real.said = true; } else if (real.said && !wait) { note(''); real.said = false; }
 }
 function aimOf(v) {                               // where a view looks in this window: tall and squarish windows have their own aim
   if (v.tlook && window.innerWidth > 720 && cv.clientWidth < cv.clientHeight) return v.tlook; if (v.plook && cv.clientWidth < cv.clientHeight) return v.plook;
@@ -1184,10 +1294,58 @@ function loadCrisp(S, vi) {
 function crispStep(S, dt) {                       // the crisp picture nearest to where you look comes up softly; another one takes over when you turn to it
   if (!S || !S.tex) return; const d = V.norm(V.sub(cam.tgt, cam.eye)); let best = null, bd = 0.72;
   for (const vi of (SPOT[S.id].views || [])) { const v = VIEWS[vi], f = V.norm(V.sub(W(v.look[0], v.look[1], v.look[2]), SPOT[S.id].w)), q = V.dot(f, d); if (q > bd) { bd = q; best = vi; } }
-  if (best !== null && !real.move) loadCrisp(S, best);
+  if (best !== null && !real.move && real.still > 0.4) loadCrisp(S, best);
   const C = best !== null ? S.crisp.get(best) : null, want = C && C.tex ? C : S.show;
   if (S.show !== want) { if (S.show && S.k > 0) { S.k = Math.max(0, S.k - dt / 0.2); dirty = true; } else { S.show = want; S.k = 0; dirty = true; } }
   else if (S.show && S.k < 1) { S.k = Math.min(1, S.k + dt / 0.35); dirty = true; }
+}
+
+// ---- walking: scroll, pinch, two fingers and the arrow keys take you anywhere; walls, pillars and tall cupboards stop you
+const BODY = 0.22, CELL = 0.05, GU = 161, GY = Math.ceil(HALL.y1 / CELL) + 1, room = new Float32Array(GU * GY).fill(9);      // how far the nearest wall is, for a net of points over the floor
+if (real.ok) {
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GU; i++) room[j * GU + i] = Math.min(9, i * CELL, 8 - i * CELL, j * CELL, HALL.y1 - j * CELL);
+  for (const p of SC.prims) {
+    if (p.o < 1 || p.x || ['svc', 'ceil', 'floor', 'out', 'lamp', 'duct'].includes(p.g) || (p.k !== 'b' && p.k !== 'p')) continue; const z = p.k === 'b' ? [p.a[2], p.b[2]] : p.z; if (z[1] - z[0] < 1 || z[0] > 1.5 || z[1] < 1.3) continue;
+    const Q = p.k === 'b' ? [[p.a[0], p.a[1]], [p.b[0], p.a[1]], [p.b[0], p.b[1]], [p.a[0], p.b[1]]] : p.pts, us = Q.map(q => q[0]), ys = Q.map(q => q[1]), n = Q.length, c = (v, m) => Math.max(0, Math.min(m, v));
+    for (let j = c(Math.floor((Math.min(...ys) - 0.5) / CELL), GY - 1), j1 = c(Math.ceil((Math.max(...ys) + 0.5) / CELL), GY - 1); j <= j1; j++) for (let i = c(Math.floor((Math.min(...us) - 0.5) / CELL), GU - 1), i1 = c(Math.ceil((Math.max(...us) + 0.5) / CELL), GU - 1); i <= i1; i++) {
+      const u = i * CELL, y = j * CELL; let d = 9, inn = false;
+      for (let k = 0; k < n; k++) { const a = Q[k], b = Q[(k + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], t = Math.max(0, Math.min(1, ((u - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1))); d = Math.min(d, Math.hypot(u - a[0] - t * ex, y - a[1] - t * ey)); if ((a[1] > y) !== (b[1] > y) && u < ex * (y - a[1]) / ey + a[0]) inn = !inn; }
+      const o = j * GU + i; room[o] = Math.min(room[o], inn ? 0 : d);
+    }
+  }
+}
+function gap(u, y) { const a = Math.max(0, Math.min(GU - 1.001, u / CELL)), b = Math.max(0, Math.min(GY - 1.001, y / CELL)), i = Math.floor(a), j = Math.floor(b), s = a - i, t = b - j, o = j * GU + i; return (room[o] * (1 - s) + room[o + 1] * s) * (1 - t) + (room[o + GU] * (1 - s) + room[o + GU + 1] * s) * t; }
+function stride(du, dy) {                         // one step; along a wall you slide past it
+  const e = cam.eye, L = Math.hypot(du, dy), n = Math.max(1, Math.ceil(L / 0.03)); let u = e[0], y = e[2];
+  for (let i = 0; i < n; i++) {
+    let a = u + du / n, b = y + dy / n; for (let j = 0; j < 3; j++) { const g = gap(a, b); if (g >= BODY) break; const gu = gap(a + 0.04, b) - gap(a - 0.04, b), gy = gap(a, b + 0.04) - gap(a, b - 0.04), l = Math.hypot(gu, gy); if (l < 1e-4) break; a += gu / l * (BODY - g); b += gy / l * (BODY - g); }
+    if (gap(a, b) < BODY * 0.7 && gap(a, b) <= gap(u, y)) break; u = a; y = b;
+  }
+  const mv = [u - e[0], (1.58 - e[1]) * (1 - Math.exp(-L / 1.4)), y - e[2]]; cam.eye = V.add(e, mv); cam.tgt = V.add(cam.tgt, mv); dirty = true; return Math.hypot(mv[0], mv[2]);
+}
+function walkBy(du, dy) { if (real.alpha < 0.6) return; real.push[0] += du; real.push[1] += dy; const l = Math.hypot(...real.push); if (l > 3) { real.push[0] *= 3 / l; real.push[1] *= 3 / l; } dirty = true; }
+function keyTap(q) { const [f, r] = floorDirs(), a = q === 'w' || q === 'arrowup' ? 1 : q === 's' || q === 'arrowdown' ? -1 : 0, b = q === 'd' || q === 'arrowright' ? 1 : q === 'a' || q === 'arrowleft' ? -1 : 0; walkBy((f[0] * a + r[0] * b) * 0.2, (f[2] * a + r[2] * b) * 0.2); }      // even a short tap on a key is one small step
+function walkStep(dt) {
+  let tu = 0, ty = 0; if (keys.size) { const [f, r] = floorDirs(), a = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0), b = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0); tu = (f[0] * a + r[0] * b) * 2.2; ty = (f[2] * a + r[2] * b) * 2.2; }
+  const q = 1 - Math.exp(-dt / 0.09), R = real.run, S = real.push; R[0] += (tu - R[0]) * q; R[1] += (ty - R[1]) * q; if (!tu && !ty && Math.hypot(R[0], R[1]) < 0.04) R[0] = R[1] = 0;
+  const p = 1 - Math.exp(-dt / 0.07), su = S[0] * p, sy = S[1] * p; if (Math.hypot(S[0], S[1]) < 0.004) S[0] = S[1] = 0; else { S[0] -= su; S[1] -= sy; }
+  const du = R[0] * dt + su, dy = R[1] * dt + sy, L = Math.hypot(du, dy);
+  if (L < 1e-5) { const was = real.still; real.still += dt; if (was < 0.25 && real.still >= 0.25) settle(); return; }
+  if (real.A && !real.A.depth) { if (!thingsDone) { real.wait = (real.wait || 0) + dt; if (real.wait > 0.5 && !real.said) { note('Loading the real look…'); real.said = true; } return; } seen(real.A); }
+  if (real.move) { if (real.move.kind === 'glide') real.move = null; else finishMove(); } if (real.still > 0.25) mark(-1); real.still = 0; if (stride(du, dy) < L * 0.02) S[0] = S[1] = 0;
+  if (picked) { if (real.card !== picked) { real.card = picked; real.from = cam.eye.slice(); } else if (V.len(V.sub(cam.eye, real.from)) > 1.2) closeCard(); }      // a card closes once you have walked on
+}
+function settle() { let b = null, q = 1e9; for (const s of STOPS) { const d = away(cam.eye, s); if (d < q) { q = d; b = s; } } if (b) real.at = b.id; real.still = Math.max(real.still, 0.26); buildDots(true); markNear(); tidy(); dirty = true; }
+const onSpot = (e, s) => V.len(V.sub(e, s.w)) < 0.004;
+let looked = 9; let fourth = null; function weigh(eye, dt) {         // whose pictures count from here, and how much: the four places that see most of what you look at, the nearer the more
+  looked += dt || 9; const fresh = looked > 0.12, pts = fresh ? ahead(eye) : null, L = []; if (fresh) looked = 0;
+  for (const S of sets.values()) { if (!S.tex || !S.depth) continue; const s = SPOT[S.id]; if (fresh || S.aim === undefined) { S.aim = worth(s, eye, pts || ahead(eye), S.see || (S.see = new Float32Array(27))) + 0.02; S.glass = glassBetween(eye, s.w) ? 0 : 1; } S.same = S.same === undefined || !dt ? S.glass : S.same + (S.glass - S.same) * (1 - Math.exp(-dt / 0.12)); S.cov = S.cov === undefined || !dt ? S.aim : S.cov + (S.aim - S.cov) * (1 - Math.exp(-dt / 0.18)); S.fade = Math.max(0, Math.min(1, S.fade + (S.out ? -(dt || 1) / 0.3 : (dt || 1) / 0.5))); const d = Math.max(1e-3, V.len(V.sub(eye, s.w))); L.push([S, S.cov * S.fade * (0.08 + 0.92 * S.same) / (d * d)]); }
+  L.sort((a, b) => b[1] - a[1]);
+  if (L.length > 4) {                             // the fourth is the one that sees what the first three do not, for example the hall behind the glass door from the entrance
+    const three = L.slice(0, 3), fills = ([S]) => { let g = 0; S.see.forEach((v, i) => { if (v > 0 && !three.some(([T]) => T.see[i] > 0)) g += v; }); return g * (S.id === fourth ? 1.4 : 1); }; let k = 3, most = fills(L[3]) + 0.3; for (let i = 4; i < L.length; i++) { const g = fills(L[i]); if (g > most) { most = g; k = i; } }
+    const [q] = L.splice(k, 1); L.splice(3, 0, q); fourth = q[0].id; if (k > 3) { const top = Math.max(1e-9, three[0][1] - L[4][1]); return [...three.map(([S, w]) => [S, (w - L[4][1]) / top]), [q[0], Math.max(0.02, (q[1] - L[4][1]) / top)]].filter((v, i) => !i || v[1] > 1e-6); }
+  }
+  const rest = L.length > 4 ? L[4][1] : 0, top = L.length ? Math.max(1e-9, L[0][1] - rest) : 1; return L.slice(0, 4).map(([S, w]) => [S, (w - rest) / top]).filter((q, i) => !i || q[1] > 1e-6);
 }
 
 // ---- where am I going, and how
@@ -1195,105 +1353,117 @@ const yawPitch = d => [Math.atan2(d[0], d[2]), Math.asin(Math.max(-1, Math.min(1
 const showing = () => real.on && real.want > 0 && real.at;
 function realState() { const r = !!(real.on && (real.want > 0 || real.alpha > 0.5) && real.at); if (document.body.classList.contains('real') !== r) { document.body.classList.toggle('real', r); syncTog(); } }
 function markNear() {                              // light up the button of the view you are looking at
-  const s = SPOT[real.at]; if (!s) return; const d = V.norm(V.sub(cam.tgt, cam.eye)); let b = -1, q = 0.80; for (const vi of s.views) { const v = VIEWS[vi], f = V.norm(V.sub(W(v.look[0], v.look[1], v.look[2]), s.w)), k = V.dot(f, d); if (k > q) { q = k; b = vi; } }
-  mark(b); if (b < 0) capEl.textContent = 'You are standing at: ' + s.name + '.';
+  const s = SPOT[real.at]; if (!s) return; const d = V.norm(V.sub(cam.tgt, cam.eye)); let b = -1, q = 0.80; if (V.len(V.sub(cam.eye, s.w)) < 0.9) for (const vi of s.views) { const v = VIEWS[vi], f = V.norm(V.sub(W(v.look[0], v.look[1], v.look[2]), s.w)), k = V.dot(f, d); if (k > q) { q = k; b = vi; } }
+  mark(b); if (b < 0) capEl.textContent = 'You are here: ' + s.name + '.';
+}
+const PANES = SC.prims.filter(p => p.o < 1 && p.k === 'b' && p.b[2] - p.a[2] > 1.2 && p.b[2] > 2.2 && Math.min(p.b[0] - p.a[0], p.b[1] - p.a[1]) < 0.1).map(p => p.b[0] - p.a[0] < 0.1 ? [p.a[0], p.a[1], p.a[0], p.b[1]] : [p.a[0], p.a[1], p.b[0], p.a[1]]);
+function glassBetween(a, b) {                     // a glass wall (not a glass door) stands in the straight way
+  for (const [u0, y0, u1, y1] of PANES) { const rx = b[0] - a[0], ry = b[2] - a[2], sx = u1 - u0, sy = y1 - y0, den = rx * sy - ry * sx; if (Math.abs(den) < 1e-9) continue; const t = ((u0 - a[0]) * sy - (y0 - a[2]) * sx) / den, k = ((u0 - a[0]) * ry - (y0 - a[2]) * rx) / den; if (t > 0 && t < 1 && k >= 0 && k <= 1) return true; } return false;
 }
 function finishMove() {
-  const m = real.move; if (!m) return; real.move = null; if (m.kind !== 'turn') { const off = V.sub(cam.tgt, cam.eye); real.A = real.B || real.A; real.B = null; real.mix = 0; real.at = m.id; cam.eye = SPOT[m.id].w.slice(); cam.tgt = V.add(cam.eye, m.free || m.kind === 'melt' ? off : V.mul(dirOf(m.y1, m.p1), 3)); }
+  const m = real.move; if (!m) return; real.move = null; if (m.kind !== 'turn') { const off = V.sub(cam.tgt, cam.eye); real.A = m.S; real.at = m.id; cam.eye = SPOT[m.id].w.slice(); cam.tgt = V.add(cam.eye, m.free || m.kind === 'melt' ? off : V.mul(dirOf(m.y1, m.p1), 3)); }
   arrived(m.free ? undefined : m.vi);
 }
-function arrived(vi) {
-  buildDots(); tidy(); if (vi === undefined) markNear(); else mark(vi); dirty = true; if (document.getElementById('look/' + real.at + '/px')) return;
-  const near = SPOT[real.at].to.slice(); (async () => { for (const id of near) { if (sets.has(id)) continue; for (const f of ['px', 'nx', 'pz', 'nz', 'up', 'dn']) { try { await fetch('look/' + id + '/' + f + '.webp', { priority: 'low' }); } catch (e) { return; } } } })();      // the next spots are fetched ahead, so moving on does not wait
-}
+function arrived(vi) { real.still = 0.3; buildDots(); tidy(); if (vi === undefined) markNear(); else mark(vi); dirty = true; }
+const wake = () => { if (!thingsDone && !real.asked) { real.asked = true; loadThings().then(loadOuts); } };      // the shapes for walking come right after the first picture
 function closeCard() { if (!picked && infoEl.style.display === 'none') return; infoEl.style.display = 'none'; picked = null; dirty = true; }      // the card belongs to the place you are leaving
 async function go(id, aim, vi) {
   if (real.at !== id) closeCard();
   const s = SPOT[id], job = ++real.job, slow = setTimeout(() => { if (job === real.job) note('Loading the real look…'); }, 250); let S;
   try { S = await loadSpot(id); } catch (e) { clearTimeout(slow); if (job === real.job) { note('The real look did not load here. This is the drawing.', 5000); real.want = 0; real.after = null; if (aim) flyTo(s, V.norm(V.sub(W(aim[0], aim[1], aim[2]), s.w))); realState(); } return; }
-  clearTimeout(slow); if (job !== real.job) return; note(''); if (real.move) finishMove(); real.after = null; real.spin = null;
-  const from = SPOT[real.at], inside = showing() && real.A && real.alpha > 0.6, near = inside && real.at !== id && from.to.includes(id) && !(from.fade || []).includes(id) && !blocked(from.w, s.w, 0);      // fade: a glass wall stands between the two
-  if (inside && real.at !== id && (!near || s.turn) && !aim && s.views.length) {      // through a wall or a door, or to the far end of the meeting room: arrive looking at the view of that place nearest to where you were looking
+  wake(); clearTimeout(slow); if (job !== real.job) return; note(''); if (real.move) { if (real.move.kind === 'glide') real.move = null; else finishMove(); } real.after = null; real.spin = null; real.push = [0, 0]; real.run = [0, 0]; if (thingsDone) for (const q of [S, real.A]) if (q && q.tex && !q.depth) seen(q);
+  const e0 = cam.eye.slice(), inside = showing() && real.A && real.alpha > 0.6, here = inside && onSpot(e0, s), near = inside && !here && V.len(V.sub(e0, s.w)) < 9 && !blocked(e0, s.w, 0) && !glassBetween(e0, s.w);
+  if (inside && !here && (!near || s.turn) && !aim && s.views.length) {      // through a wall or a door, or to the far end of the meeting room: arrive looking at the view of that place nearest to where you were looking
     const d = V.norm(V.sub(cam.tgt, cam.eye)); let q = -2; for (const n of s.views) { const v = VIEWS[n], k = V.dot(V.norm(V.sub(W(v.look[0], v.look[1], v.look[2]), s.w)), d); if (k > q) { q = k; vi = n; } } aim = aimOf(VIEWS[vi]);
   }
   const [y0, p0] = yawPitch(V.sub(cam.tgt, cam.eye)); let [y1, p1] = aim ? yawPitch(V.sub(W(aim[0], aim[1], aim[2]), s.w)) : [y0, p0 * 0.35]; while (y1 - y0 > Math.PI) y1 -= 2 * Math.PI; while (y1 - y0 < -Math.PI) y1 += 2 * Math.PI;
   if (inside) {
-    real.alpha = 1;
-    if (real.at === id) real.move = { kind: 'turn', id, vi, t: 0, d: Math.min(1.1, 0.35 + Math.abs(y1 - y0) * 0.35), y0, y1, p0, p1 };
-    else if (near && !CALM && Math.abs(y1 - y0) < 2.2) { real.B = S; clearDots(); real.move = { kind: 'glide', id, vi, t: 0, d: 0.55 + 0.16 * V.len(V.sub(s.w, from.w)), y0, y1, p0, p1, e0: from.w, e1: s.w }; }
-    else { real.B = S; clearDots(); real.move = { kind: 'melt', id, vi, t: 0, d: 0.55, eye: cam.eye.slice(), tgt: cam.tgt.slice(), lens: real.lens }; cam.eye = s.w.slice(); cam.tgt = V.add(cam.eye, V.mul(dirOf(y1, p1), 3)); real.lens = 1; }
-  } else { real.alpha = real.want = 0; clearDots(); real.A = S; real.B = null; real.mix = 0; real.lens = 1; real.at = id; real.arriving = vi === undefined ? -1 : vi; flyTo(s, dirOf(y1, p1)); realState(); }
+    real.alpha = 1; if (!here) clearDots();
+    if (here) real.move = { kind: 'turn', id, S, vi, t: 0, d: Math.min(1.1, 0.35 + Math.abs(y1 - y0) * 0.35), y0, y1, p0, p1 };
+    else if (near && !CALM && S.depth && real.A.depth && Math.abs(y1 - y0) < 2.2) real.move = { kind: 'glide', id, S, vi, t: 0, d: 0.55 + 0.16 * V.len(V.sub(s.w, e0)), y0, y1, p0, p1, e0, e1: s.w };
+    else { real.move = { kind: 'melt', id, S, vi, t: 0, d: 0.55, eye: e0, tgt: cam.tgt.slice(), src: real.src, A: real.A }; cam.eye = s.w.slice(); cam.tgt = V.add(cam.eye, V.mul(dirOf(y1, p1), 3)); }
+  } else { real.alpha = real.want = 0; clearDots(); real.A = S; real.at = id; real.arriving = vi === undefined ? -1 : vi; flyTo(s, dirOf(y1, p1)); realState(); }
   topMode = false; dirty = true;
 }
 function flyTo(s, dir) {                          // through the drawing, as before
   const e1 = s.w.slice(), t1 = V.add(e1, V.mul(dir, 3)); topMode = false; if (V.len(V.sub(cam.eye, e1)) < 0.02) { cam.eye = e1; cam.tgt = t1; cam.mode = 'walk'; cam.shift = 0; anim = null; } else anim = { e0: cam.eye.slice(), t0: cam.tgt.slice(), e1, t1, t: 0, mode: 'walk', s0: cam.shift, s1: 0 }; dirty = true;
 }
-function leave(then) { real.job++; note(''); if (real.move) finishMove(); clearDots(); real.spin = null; real.arriving = undefined; if (real.alpha > 0) { real.want = 0; real.after = then; dirty = true; } else { real.want = 0; if (then) then(); } realState(); }
+function leave(then) { real.job++; note(''); if (real.move) finishMove(); clearDots(); real.spin = null; real.push = [0, 0]; real.run = [0, 0]; real.arriving = undefined; if (real.alpha > 0) { real.want = 0; real.after = then; dirty = true; } else { real.want = 0; if (then) then(); } realState(); }
 function visit(i) {                               // a button of the menu
   closeCard(); const v = VIEWS[i]; curView = i; mark(i);
   if (real.on && v.stop && SPOT[v.stop]) go(v.stop, aimOf(v), i); else leave(() => setView(v));
 }
-function setReal(on) {
+async function setReal(on) {
   if (!real.ok || real.on === on) return; real.on = on; [...lookTog.children].forEach((b, j) => b.classList.toggle('off', (j === 0) !== on)); tip();
   if (!on) { const was = showing(); leave(() => { if (was) cam.mode = 'walk'; dirty = true; }); return; }
-  const e = cam.eye, inside = e[1] < 2.6 && e[0] > -0.2 && e[0] < 8.2; if (!inside && STILLS.some(q => q.v === curView)) { visit(curView); return; }
-  let b = curView >= 0 && VIEWS[curView].stop && !inside ? VIEWS[curView].stop : STOPS[0].id, bd = 1e9;
-  if (inside) for (const s of STOPS) { const d = Math.hypot(s.w[0] - e[0], s.w[2] - e[2]) * (blocked(e, s.w, 0) ? 3 : 1); if (d < bd) { bd = d; b = s.id; } }
-  go(b, inside ? null : aimOf(VIEWS[SPOT[b].views[0]]), inside ? undefined : SPOT[b].views[0]);
-}
-function hop(sign) {                              // arrow keys: to the next spot ahead of you, or behind
-  if (!showing() || real.move) return; const s = SPOT[real.at], d = V.sub(cam.tgt, cam.eye), f = V.norm([d[0], 0, d[2]]); let b = null, q = 0.45;
-  for (const id of s.to) { const t = s.dots && s.dots[id] ? W(s.dots[id][0], s.dots[id][1], 0) : SPOT[id].w, g = V.norm([t[0] - s.w[0], 0, t[2] - s.w[2]]), k = V.dot(f, g) * sign; if (k > q) { q = k; b = id; } } if (b) go(b, null);
+  const e = cam.eye, inside = cam.mode === 'walk' && e[1] < 2.6 && e[0] > -0.2 && e[0] < 8.2 && e[2] > 0 && e[2] < HALL.y1; if (!inside && STILLS.some(q => q.v === curView)) { visit(curView); return; }
+  if (!inside) { const b = curView >= 0 && VIEWS[curView].stop || STOPS[0].id; go(b, aimOf(VIEWS[SPOT[b].views[0]]), SPOT[b].views[0]); return; }
+  const near = STOPS.filter(s => !(s.gone > 1)).map(s => [away(e, s), s]).sort((a, b) => a[0] - b[0]), s = near[0][1]; if (gap(e[0], e[2]) < BODY || !thingsDone) { go(s.id, null); return; }
+  const job = ++real.job; note('Loading the real look…'); try { const L = await Promise.all(near.slice(0, 2).map(q => loadSpot(q[1].id))); if (job !== real.job || !real.on) return; for (const S of L) if (!S.depth) seen(S); real.A = L[0]; real.at = s.id; note(''); real.want = 1; real.still = 0; realState(); dirty = true; } catch (err) { if (job === real.job) { note(''); go(s.id, null); } }      // the real look comes up right where you stand
 }
 function lookStep(dt) {                           // called for every frame
   if (!real.ok) return;
   aboveStep(dt);
   if (real.arriving !== undefined && !anim && real.on && real.A && real.A.tex && real.at) { real.want = 1; const vi = real.arriving; real.arriving = undefined; arrived(vi < 0 ? undefined : vi); realState(); }
-  if (real.alpha !== real.want) { const s = Math.sign(real.want - real.alpha); real.alpha = Math.max(0, Math.min(1, real.alpha + s * dt / (s > 0 ? 0.6 : 0.3))); if (Math.abs(real.alpha - real.want) < 1e-3) real.alpha = real.want; dirty = true; if (real.alpha === 0) { real.at = null; real.lens = 1; const f = real.after; real.after = null; if (f) f(); } realState(); }
+  if (real.alpha !== real.want) { const s = Math.sign(real.want - real.alpha); real.alpha = Math.max(0, Math.min(1, real.alpha + s * dt / (s > 0 ? 0.6 : 0.3))); if (Math.abs(real.alpha - real.want) < 1e-3) real.alpha = real.want; dirty = true; if (real.alpha === 0) { real.at = null; const f = real.after; real.after = null; if (f) f(); } realState(); }
+  if (showing()) walkStep(dt);
   const m = real.move;
-  if (m) { m.t = Math.min(1, m.t + dt / m.d); const s = m.t * m.t * (3 - 2 * m.t), q = Math.max(0, Math.min(1, (s - 0.22) / 0.56));
-    const off = V.sub(cam.tgt, cam.eye);
-    if (m.kind === 'glide') { cam.eye = V.lerp(m.e0, m.e1, s); real.mix = q * q * (3 - 2 * q); } else if (m.kind === 'melt') real.mix = s;
-    if (m.kind !== 'melt') { real.lens += (1 - real.lens) * Math.min(1, dt * 6); cam.tgt = V.add(cam.eye, m.free ? off : V.mul(dirOf(m.y0 + (m.y1 - m.y0) * s, m.p0 + (m.p1 - m.p0) * s), 3)); }
+  if (m) { m.t = Math.min(1, m.t + dt / m.d); const s = m.t * m.t * (3 - 2 * m.t), off = V.sub(cam.tgt, cam.eye); m.s = s;
+    if (m.kind === 'glide') cam.eye = V.lerp(m.e0, m.e1, s);
+    if (m.kind !== 'melt') cam.tgt = V.add(cam.eye, m.free ? off : V.mul(dirOf(m.y0 + (m.y1 - m.y0) * s, m.p0 + (m.p1 - m.p0) * s), 3));
     dirty = true; if (m.t >= 1) finishMove(); }
   if (real.spin && !drag) { const v = real.spin; orbit(v[0] * dt * 1000, v[1] * dt * 1000); const k = Math.exp(-dt / 0.22); v[0] *= k; v[1] *= k; if (Math.hypot(v[0], v[1]) < 0.03) { real.spin = null; markNear(); } }
-  if (showing()) { crispStep(real.A, dt); if (keys.size && !real.move) { const t = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0); if (t) { orbit(-t * dt * 1.15 / dragK(), 0); markNear(); } } }
+  if (real.alpha > 0 && real.at) {
+    real.src = weigh(cam.eye, dt); if (real.src.some(q => q[0].fade < 1 || q[0].out || Math.abs(q[0].aim - q[0].cov) > 0.02 * q[0].cov || Math.abs(q[0].glass - q[0].same) > 0.02)) dirty = true; if (real.src.length && !real.move && !onSpot(cam.eye, SPOT[real.A.id])) real.A = real.src[0][0];
+    feed(dt); if (real.A) crispStep(real.A, dt);
+    const busy = real.still < 0.2 || !!(real.move && real.move.kind === 'glide') || !!((drag || real.spin) && !onSpot(cam.eye, SPOT[real.A.id])); if (busy && dt < 0.15 && !document.hidden) { real.slow += ((dt > 0.03 ? 1 : dt < 0.02 ? -0.5 : 0) - real.slow * 0.02); if (real.slow > 9 && real.res > 0.5) { real.res = Math.max(0.5, real.res - 0.17); real.slow = 0; } } if (busy !== !!real.busy) { real.busy = busy; dirty = true; }
+  }
 }
-const dragK = () => 2.1 * 2 * Math.tan(cam.fov / 2) / Math.max(320, cv.clientHeight) / real.lens;     // turn per point of finger travel
+const dragK = () => 2.1 * 2 * Math.tan(cam.fov / 2) / Math.max(320, cv.clientHeight);     // turn per point of finger travel
 
 // ---- drawing it
-function setLook(Pg, S, unit, n) {
-  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_CUBE_MAP, S.tex); gl.uniform1i(Pg.u['u' + n], unit); const C = S.show && S.show.tex ? S.show : null;
-  gl.activeTexture(gl.TEXTURE0 + unit + 2); gl.bindTexture(gl.TEXTURE_2D, C ? C.tex : blank); gl.uniform1i(Pg.u['uI' + n], unit + 2);
-  gl.uniformMatrix3fv(Pg.u['uM' + n], false, C ? C.M : [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform4f(Pg.u['uQ' + n], C ? C.q[0] : 1, C ? C.q[1] : 1, C ? S.k * S.k * (3 - 2 * S.k) : 0, cv.clientWidth < cv.clientHeight ? 0.40 : 0.10);
-}
+const cube = (unit, tex, u) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex); gl.uniform1i(u, unit); };
+function crispOf(Pg, S, n, unit) { const C = S && S.show && S.show.tex ? S.show : null; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, C ? C.tex : blank); gl.uniform1i(Pg.u['uI' + n], unit); gl.uniformMatrix3fv(Pg.u['uM' + n], false, C ? C.M : [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform4f(Pg.u['uQ' + n], C ? C.q[0] : 1, C ? C.q[1] : 1, C ? S.k * S.k * (3 - 2 * S.k) : 0, cv.clientWidth < cv.clientHeight ? 0.40 : 0.10); }
 function basis(eye, tgt, tx, ty) { const f = V.norm(V.sub(tgt, eye)), r = V.norm(V.cross(f, [0, 1, 0])), u = V.cross(r, f); return new Float32Array([...V.mul(r, tx), ...V.mul(u, ty), ...f]); }
-function drawLook(VP, proj, w, h) {
-  const A = real.A, B = real.B || real.A, m = real.move, glide = m && m.kind === 'glide'; if (!A || !A.tex || !B.tex) return; const tx = 1 / proj[0], ty = 1 / proj[5], R = basis(cam.eye, cam.tgt, tx, ty);
-  gl.disable(gl.DEPTH_TEST); gl.depthMask(false); if (real.alpha < 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND); const al = real.alpha * real.alpha * (3 - 2 * real.alpha);
-  gl.useProgram(PW.p); setLook(PW, A, 3, 'A'); setLook(PW, B, 4, 'B'); gl.uniform1f(PW.u.uFar, glide ? 1 : 0); [[7, A, 'uDA'], [8, B, 'uDB']].forEach(([n, S, u]) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_CUBE_MAP, glide && S.depth || null); gl.uniform1i(PW.u[u], n); }); gl.uniform1f(PW.u.uMix, real.mix); gl.uniform1f(PW.u.uAlpha, al); gl.uniform1f(PW.u.uZ, 0.99999); const kl = m && m.kind === 'melt' ? (real.lens / m.lens) : 1;
-  gl.uniformMatrix3fv(PW.u.uRA, false, m && m.kind === 'melt' ? basis(m.eye, m.tgt, tx * kl, ty * kl) : R); gl.uniformMatrix3fv(PW.u.uRB, false, R); gl.bindVertexArray(lookVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
-  if (glide) { gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(PG.p); setLook(PG, A, 3, 'A'); setLook(PG, B, 4, 'B'); gl.uniform1f(PG.u.uMix, real.mix); gl.uniform1f(PG.u.uAlpha, 1); gl.uniformMatrix4fv(PG.u.uVP, false, VP); gl.uniform3fv(PG.u.uEA, m.e0); gl.uniform3fv(PG.u.uEB, m.e1);
-    gl.uniform1f(PG.u.uT, 2 / SEE); [[7, A, 'uDA'], [8, B, 'uDB']].forEach(([n, S, u]) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_CUBE_MAP, S.depth); gl.uniform1i(PG.u[u], n); }); solids(); }
-  gl.activeTexture(gl.TEXTURE0); gl.disable(gl.BLEND);
+const mixIn = al => { if (al < 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND); };
+function drawPlace(S, R, al) { gl.disable(gl.DEPTH_TEST); gl.depthMask(false); mixIn(al); gl.useProgram(P1.p); cube(3, S.tex, P1.u.uA); crispOf(P1, S, 'A', 5); gl.uniformMatrix3fv(P1.u.uR, false, R); gl.uniform1f(P1.u.uAlpha, al); gl.bindVertexArray(lookVAO); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+const evOf = S => SPOT[S.id].ev || 0.9;
+function drawBetween(src, eye, VP, R, al) {       // from anywhere: first the outdoors, then the room
+  const [a, b, c, d] = src, B = b || a, C = c || a, D = d || a; let sw = 1e-9, ev = 0, lv = 0; for (const [S, w] of src) { sw += w; ev += w * evOf(S); lv += w * (SPOT[S.id].lv || 1); } ev /= sw; lv /= sw;
+  gl.disable(gl.DEPTH_TEST); gl.depthMask(false); mixIn(al); gl.useProgram(PW.p); cube(3, a[0].tex, PW.u.uA); cube(7, a[0].depth, PW.u.uDA); crispOf(PW, a[0], 'A', 5); gl.uniform1f(PW.u.uAlpha, al); gl.uniform3fv(PW.u.uEye, eye); gl.uniformMatrix3fv(PW.u.uR, false, R);
+  const O = outs.slice().sort((p, q) => Math.abs(p.e[2] - eye[2]) - Math.abs(q.e[2] - eye[2])), o1 = O[0], o2 = O[1] || O[0], span = o1 && o2 !== o1 ? Math.abs(o1.e[2] - o2.e[2]) : 1, near = o1 ? Math.min(1, Math.abs(o1.e[2] - eye[2]) / span) : 0, dA = V.len(V.sub(eye, SPOT[a[0].id].w));
+  cube(13, o1 ? o1.tex : a[0].tex, PW.u.uOA); cube(14, o1 ? o2.tex : a[0].tex, PW.u.uOB); if (o1) { gl.uniform3fv(PW.u.uPA, o1.e); gl.uniform3fv(PW.u.uPB, o2.e); } const between = o1 && o2 !== o1 && (eye[2] - o1.e[2]) * (o2.e[2] - o1.e[2]) > 0; gl.uniform4f(PW.u.uOut, o1 ? 1 : 0, between ? near : 0, Math.pow(2, ev - 0.9), Math.max(0, 1 - dA / 0.9));
+  gl.bindVertexArray(lookVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); if (al < 1 || !SORTS) { gl.colorMask(false, false, false, false); gl.useProgram(PD.p); gl.uniformMatrix4fv(PD.u.uVP, false, VP); solids(VP); gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); }
+  gl.useProgram(PG.p); [a, B, C, D].forEach((q, i) => { const n = 'ABCD'[i]; cube([3, 4, 9, 11][i], q[0].tex, PG.u['u' + n]); cube([7, 8, 10, 12][i], q[0].depth, PG.u['uD' + n]); gl.uniform3fv(PG.u['uE' + n], SPOT[q[0].id].w); }); crispOf(PG, a[0], 'A', 5); crispOf(PG, b && b[0], 'B', 6);
+  { const third = c ? c[1] : 0; gl.uniform4f(PG.u.uW, Math.max(a[1] - third, 1e-4), b ? b[1] - third : 0, third, d ? d[1] : 0); }      // the two best show everywhere, the next two only where those see nothing; less the third, so nothing jumps when two places change ranks
+  gl.uniform4f(PG.u.uG, ...[a, B, C, D].map(q => Math.pow(2, ev - evOf(q[0])))); gl.uniform4f(PG.u.uV, ...[a, B, C, D].map(q => q[0].same === undefined ? 1 : q[0].same)); gl.uniform1f(PG.u.uAlpha, al); gl.uniform1f(PG.u.uLevel, lv); gl.uniformMatrix4fv(PG.u.uVP, false, VP); gl.uniform3fv(PG.u.uEye, eye); gl.uniform1f(PG.u.uT, 2 / SEE); solids(VP, PG.u.uTone, PG.u.uSlack); gl.depthFunc(gl.LESS);
+}
+function drawLook(VP, proj) {
+  const tx = 1 / proj[0], ty = 1 / proj[5], R = basis(cam.eye, cam.tgt, tx, ty), al = real.alpha * real.alpha * (3 - 2 * real.alpha), m = real.move;
+  if (m && m.kind === 'melt') {                   // the picture you leave, and the new one coming up over it
+    const R0 = basis(m.eye, m.tgt, tx, ty); if (onSpot(m.eye, SPOT[m.A.id]) || !m.src.length) drawPlace(m.A, R0, 1); else drawBetween(m.src, m.eye, M.mul(proj, M.lookAt(m.eye, m.tgt, [0, 1, 0])), R0, 1); if (m.S.tex) drawPlace(m.S, R, m.s || 0);
+  } else if (real.A && real.A.tex && (onSpot(cam.eye, SPOT[real.A.id]) || !real.src.length)) drawPlace(real.A, R, al);
+  else if (real.src.length) drawBetween(real.src, cam.eye, VP, R, al);
+  gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.activeTexture(gl.TEXTURE0); gl.disable(gl.BLEND);
 }
 
-// ---- rings on the floor: tap one to move there
+// ---- rings on the floor: tap one to go there
 const dotWrap = document.getElementById('dots'); let dots = [];
 let dotTimer = 0; function clearDots() { dotWrap.textContent = ''; dots = []; }
-function buildDots() {
-  clearDots(); const s = SPOT[real.at]; if (!s) return; dotWrap.classList.add('fresh'); clearTimeout(dotTimer); dotTimer = setTimeout(() => dotWrap.classList.remove('fresh'), 4500);
-  for (const id of s.to) { const q = (s.dots && s.dots[id]) || [SPOT[id].eye[0], SPOT[id].eye[1], 0], b = document.createElement('button'), i = document.createElement('i'), t = document.createElement('span'); b.className = 'ring'; t.textContent = SPOT[id].name; b.setAttribute('aria-label', 'Go to: ' + SPOT[id].name); b.append(i, t); b.onclick = () => go(id, null); dotWrap.appendChild(b); dots.push({ b, i, id, p: W(q[0], q[1], (q[2] || 0) + 0.015) }); }
+function buildDots(quiet) {
+  clearDots(); const s = SPOT[real.at]; if (!s) return; if (!quiet) { dotWrap.classList.add('fresh'); clearTimeout(dotTimer); dotTimer = setTimeout(() => dotWrap.classList.remove('fresh'), 4500); } const e = cam.eye, here = onSpot(e, s);
+  const L = here && s.to.length ? s.to.map(id => SPOT[id]) : STOPS.filter(q => (!q.x || q.ring) && !(q.gone > 1)).map(q => [Math.hypot(q.w[0] - e[0], q.w[2] - e[2]), q]).filter(([d, q]) => d > 0.9 && d < 7 && !blocked(e, W(q.eye[0], q.eye[1], 0.9), 0)).sort((a, b) => a[0] - b[0]).slice(0, 5).map(q => q[1]);
+  for (const t of L) { const q = (here && s.dots && s.dots[t.id]) || [t.eye[0], t.eye[1], 0], b = document.createElement('button'), i = document.createElement('i'), n = document.createElement('span'); b.className = 'ring'; n.textContent = t.name; b.setAttribute('aria-label', 'Go to: ' + t.name); b.append(i, n); b.onclick = () => go(t.id, null); dotWrap.appendChild(b); dots.push({ b, i, id: t.id, p: W(q[0], q[1], (q[2] || 0) + 0.015) }); }
 }
 function placeDots(VP, w, h) {
   const on = showing() && !real.move && real.alpha > 0.5, low = h - (window.innerWidth < 720 ? 74 : 62);
   for (const d of dots) { const v = on ? M.xf(VP, d.p) : null; if (!v || v[3] <= 0.2 || Math.abs(v[0]) > 1.02 || v[1] > 1.05 || v[1] < -1.75) { d.b.style.display = 'none'; continue; }
-    const o = V.sub(d.p, cam.eye), L = V.len(o), s = Math.max(0.42, Math.min(1.25, 3.1 / L * real.lens)), q = Math.max(0.16, Math.min(1, -o[1] / L * 1.05)); d.b.style.display = 'block'; d.b.style.transform = `translate(${((v[0] * 0.5 + 0.5) * w).toFixed(1)}px, ${Math.min(low, (-v[1] * 0.5 + 0.5) * h).toFixed(1)}px)`; d.i.style.transform = `translate(-50%, -50%) scale(${s.toFixed(3)}, ${(s * q).toFixed(3)})`; }
+    const o = V.sub(d.p, cam.eye), L = V.len(o), s = Math.max(0.42, Math.min(1.25, 3.1 / L)), q = Math.max(0.16, Math.min(1, -o[1] / L * 1.05)); d.b.style.display = 'block'; d.b.style.transform = `translate(${((v[0] * 0.5 + 0.5) * w).toFixed(1)}px, ${Math.min(low, (-v[1] * 0.5 + 0.5) * h).toFixed(1)}px)`; d.i.style.transform = `translate(-50%, -50%) scale(${s.toFixed(3)}, ${(s * q).toFixed(3)})`; }
 }
-const lookTog = document.getElementById('lookTog'), tipEl = document.getElementById('lookTip');
-function tip() { tipEl.textContent = real.on ? 'Drag to look around. Tap a ring on the floor to move on.' : 'A simpler drawing you can walk through anywhere.'; }
-if (real.ok) { for (const [name, on] of [['Real look', true], ['Walk freely', false]]) { const b = document.createElement('button'); b.textContent = name; if (on !== real.on) b.classList.add('off'); b.onclick = () => setReal(on); lookTog.appendChild(b); } tip(); } else for (const e of document.querySelectorAll('.lookonly')) e.style.display = 'none';
+const lookTog = document.getElementById('lookTog'), tipEl = document.getElementById('lookTip'), TOUCH = matchMedia('(hover: none)').matches;
+function tip() { tipEl.textContent = !real.on ? 'The model as a plain drawing. You move in it the same way.' : TOUCH ? 'Drag to look around. Walk with two fingers, or tap a ring on the floor.' : 'Drag to look around. Scroll or use the arrow keys to walk, or tap a ring on the floor.'; }
+if (real.ok) { for (const [name, on] of [['Real look', true], ['Simple drawing', false]]) { const b = document.createElement('button'); b.textContent = name; if (on !== real.on) b.classList.add('off'); b.onclick = () => setReal(on); lookTog.appendChild(b); } tip(); } else for (const e of document.querySelectorAll('.lookonly')) e.style.display = 'none';
 
 // ---- the two views from above: one true-light picture each, thrown onto the model's own shapes. It steps aside when you turn the model or come close.
 const STILLS = SC.stills || [], above = { cur: null, a: 0 };
@@ -1328,7 +1498,7 @@ function drawAbove(VP, visible) {
 
 // ------------------------------------------------------------------ render
 function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2); const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2) * (real.busy ? real.res : 1); const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; dirty = true; }
 }
 window.addEventListener('resize', () => { dirty = true; });
@@ -1362,7 +1532,7 @@ function draw() {
   gl.clearColor(0.925, 0.929, 0.937, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
   const near = cam.mode === 'walk' ? 0.05 : 0.2, fv = cam.mode === 'walk' && w < h ? cam.fov * Math.min(1.55, 1 + 0.75 * (1 - w / h)) : cam.fov;
-  const proj = M.persp(real.alpha > 0 ? 2 * Math.atan(Math.tan(fv / 2) / real.lens) : fv, w / h, near, 220); proj[8] = cam.shift * menuShare(); const VP = M.mul(proj, viewMat()); VPm = VP;
+  const proj = M.persp(fv, w / h, near, 220); proj[8] = cam.shift * menuShare(); const VP = M.mul(proj, viewMat()); VPm = VP;
   const done = () => { drawPicked(VP); placeLabels(VP, cv.clientWidth, cv.clientHeight); placeDots(VP, cv.clientWidth, cv.clientHeight); window.__frames = (window.__frames || 0) + 1; const ld = document.getElementById('loading'); if (ld) ld.remove(); };
   if (real.alpha >= 1 && real.A) { drawLook(VP, proj, w, h); done(); return; }
   gl.useProgram(P.p);
@@ -1419,9 +1589,9 @@ window.__pickDbg = (cx, cy) => { pickAt(cx, cy); const r = cv.getBoundingClientR
 window.__setCats = o => { Object.assign(catState, o); dirty = true; draw(); };
 window.__cam = (e, t) => { anim = null; cam.eye = W(...e); cam.tgt = W(...t); cam.mode = e[2] < 2.4 ? 'walk' : 'orbit'; topMode = false; draw(); };
 window.__ceil = m => { ceilMode = m; dirty = true; draw(); };
-if (real.on) document.getElementById('hint').textContent = 'Drag to look around · Tap a ring on the floor to move · Tap anything for what it is';
+if (real.on) document.getElementById('hint').textContent = TOUCH ? 'Drag to look around · Two fingers to walk · Tap a ring to go there' : 'Drag to look around · Scroll or arrow keys to walk · Tap a ring to go there';
 if (real.on && startV.stop) { cam.eye = SPOT[startV.stop].w.slice(); go(startV.stop, aimOf(startV), vi); }
-Object.assign(window, { __real: real, __go: go, __visit: visit, __setReal: setReal, __camNow: cam, __above: above });
+Object.assign(window, { __real: real, __go: go, __visit: visit, __setReal: setReal, __camNow: cam, __above: above, __sets: sets, __place: (u, y, z, yaw, pit) => { real.move = null; real.push = [0, 0]; real.run = [0, 0]; cam.eye = W(u, y, z); cam.tgt = V.add(cam.eye, V.mul(dirOf(yaw * Math.PI / 180, (pit || 0) * Math.PI / 180), 3)); real.still = 0; dirty = true; } });
 cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
 setTimeout(() => { document.getElementById('hint').style.display = 'none'; }, 9000);
 requestAnimationFrame(frame);
