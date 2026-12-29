@@ -66,6 +66,7 @@
   .ring span { position:absolute; left:0; bottom:20px; transform:translateX(-50%); white-space:nowrap; font-size:12px; font-weight:600; color:#fff; background:rgba(31,35,40,0.80); border-radius:12px; padding:3px 10px; opacity:0; transition:opacity 0.35s; pointer-events:none; }
   .ring:hover span, #dots.fresh .ring span { opacity:1; } .ring:focus-visible span { opacity:1; }
   @media (hover: none) { .ring span { opacity:0.92; } }
+  .ring.mute:not(:hover):not(:focus-visible) span { opacity:0 !important; }
   @media (max-height: 480px) { header { right:auto !important; } header p { display:none; } }
   @media (max-width: 720px), (max-height: 480px) {
     header { right:14px; padding:8px 10px; max-width:calc(100vw - 120px); } header h1 { font-size:15px; } header p { font-size:11.5px; }
@@ -1130,10 +1131,11 @@ function hiddenGroupFor(it) {
 const viewsEl = document.getElementById('views'), capEl = document.getElementById('cap');
 const VIEWS = (SC.views && SC.views.length) ? SC.views : [];
 let curView = -1;
+const ORD = i => VIEWS[i].after === undefined ? i * 100 : ORD(VIEWS[i].after) + 1;
 VIEWS.forEach((v, i) => {
   const b = document.createElement('button'); b.textContent = v.name;
   b.onclick = () => { visit(i); if (NARROW()) panel.classList.remove('open'); };
-  b.style.order = v.after === undefined ? i * 10 : v.after * 10 + 5; viewsEl.appendChild(b);
+  b.style.order = ORD(i); viewsEl.appendChild(b);
 });
 function mark(i) { [...viewsEl.children].forEach((x, j) => x.classList.toggle('on', j === i)); if (i >= 0) { curView = i; capEl.textContent = VIEWS[i].cap || ''; } }
 const panel = document.getElementById('panel');
@@ -1761,12 +1763,18 @@ let dotTimer = 0; function clearDots() { dotWrap.textContent = ''; dots = []; }
 function buildDots(quiet) {
   clearDots(); const s = SPOT[real.at]; if (!s) return; if (!quiet) { dotWrap.classList.add('fresh'); clearTimeout(dotTimer); dotTimer = setTimeout(() => dotWrap.classList.remove('fresh'), 4500); } const e = cam.eye, here = onSpot(e, s);
   const L = here && s.to.length ? s.to.map(id => SPOT[id]) : STOPS.filter(q => (!q.x || q.ring) && (hall || !bare(q))).map(q => [Math.hypot(q.w[0] - e[0], q.w[2] - e[2]), q]).filter(([d, q]) => d > 0.9 && d < 7 && !blocked(e, W(q.eye[0], q.eye[1], 0.9), 0)).sort((a, b) => a[0] - b[0]).slice(0, 5).map(q => q[1]);
-  for (const t of L) { const q = (here && s.dots && s.dots[t.id]) || [t.eye[0], t.eye[1], 0], b = document.createElement('button'), i = document.createElement('i'), n = document.createElement('span'); b.className = 'ring'; n.textContent = t.name; b.setAttribute('aria-label', 'Go to: ' + t.name); b.append(i, n); b.onclick = () => go(t.id, null); dotWrap.appendChild(b); dots.push({ b, i, id: t.id, p: W(q[0], q[1], (q[2] || 0) + 0.015) }); }
+  for (const t of L) { const q = (here && s.dots && s.dots[t.id]) || [t.eye[0], t.eye[1], 0], b = document.createElement('button'), i = document.createElement('i'), n = document.createElement('span'); b.className = 'ring'; n.textContent = t.name; b.setAttribute('aria-label', 'Go to: ' + t.name); b.append(i, n); b.onclick = () => go(t.id, null); dotWrap.appendChild(b); dots.push({ b, i, n, id: t.id, p: W(q[0], q[1], (q[2] || 0) + 0.015) }); }
 }
 function placeDots(VP, w, h) {
   const on = showing() && !real.move && real.alpha > 0.5, low = h - (NARROW() ? 74 : 62);
-  for (const d of dots) { const v = on ? M.xf(VP, d.p) : null; if (!v || v[3] <= 0.2 || Math.abs(v[0]) > 1.02 || v[1] > 1.05 || v[1] < -1.75) { d.b.style.display = 'none'; continue; }
-    const o = V.sub(d.p, cam.eye), L = V.len(o), s = Math.max(0.42, Math.min(1.25, 3.1 / L)), q = Math.max(0.16, Math.min(1, -o[1] / L * 1.05)); d.b.style.display = 'block'; d.b.style.transform = `translate(${((v[0] * 0.5 + 0.5) * w).toFixed(1)}px, ${Math.min(low, (-v[1] * 0.5 + 0.5) * h).toFixed(1)}px)`; d.i.style.transform = `translate(-50%, -50%) scale(${s.toFixed(3)}, ${(s * q).toFixed(3)})`; }
+  for (const d of dots) { d.on = false; const v = on ? M.xf(VP, d.p) : null; if (!v || v[3] <= 0.2 || Math.abs(v[0]) > 1.02 || v[1] > 1.05 || v[1] < -1.75) { d.b.style.display = 'none'; continue; }
+    const o = V.sub(d.p, cam.eye), L = V.len(o), s = Math.max(0.42, Math.min(1.25, 3.1 / L)), q = Math.max(0.16, Math.min(1, -o[1] / L * 1.05)); d.b.style.display = 'block'; d.b.style.transform = `translate(${((v[0] * 0.5 + 0.5) * w).toFixed(1)}px, ${Math.min(low, (-v[1] * 0.5 + 0.5) * h).toFixed(1)}px)`; d.i.style.transform = `translate(-50%, -50%) scale(${s.toFixed(3)}, ${(s * q).toFixed(3)})`; d.on = true; d.x = (v[0] * 0.5 + 0.5) * w; d.y = Math.min(low, (-v[1] * 0.5 + 0.5) * h); d.L = L; }
+  const put = [], edge = w * (1 - menuShare()), clash = (r, dx) => put.find(q => r[0] + dx < q[2] && q[0] < r[2] + dx && r[1] < q[3] && q[1] < r[3]);      // two names never lie on top of one another, and none is cut off by the edge of the picture: the nearer ring keeps its name in the middle, the other name slides aside, and if that is not enough it shows only when pointed at
+  for (const d of dots.filter(d => d.on).sort((a, b) => a.L - b.L)) {
+    const k = (d.wide || (d.wide = d.n.offsetWidth)) / 2 + 4, r = [d.x - k, d.y - 46, d.x + k, d.y - 18], most = k * 0.95; let dx = Math.max(-most, Math.min(most, r[0] < 0 ? -r[0] : r[2] > edge ? edge - r[2] : 0)), mute = false; const q = clash(r, dx);
+    if (q) { const v = [q[2] - r[0], q[0] - r[2]].sort((a, b) => Math.abs(a) - Math.abs(b)).find(v => Math.abs(v) < most && !clash(r, v) && r[0] + v >= 0 && r[2] + v <= edge); mute = v === undefined; dx = v || 0; }
+    d.b.classList.toggle('mute', mute); d.n.style.left = dx ? dx.toFixed(0) + 'px' : ''; if (!mute) put.push([r[0] + dx, r[1], r[2] + dx, r[3]]);
+  }
 }
 const lookTog = document.getElementById('lookTog'), tipEl = document.getElementById('lookTip'), TOUCH = matchMedia('(hover: none)').matches;
 function tip() { tipEl.textContent = !real.on ? 'The model as a plain drawing. You move in it the same way.' : TOUCH ? 'Drag to look around. Walk with two fingers, or tap a ring on the floor.' : 'Drag to look around. Scroll or use the arrow keys to walk, or tap a ring on the floor.'; }
