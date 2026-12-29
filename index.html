@@ -9,6 +9,7 @@
 <style>
   :root { color-scheme: light; }
   :root { --ink:#1F2328; --grey:#5F666D; --line:#E1E4E8; --bg:#ECEDEF; --card:rgba(255,255,255,0.94); --accent:#2F5D50; }
+  html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); font-family:Inter, "Helvetica Neue", Helvetica, Arial, sans-serif; color:var(--ink); }
   canvas#gl { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
   canvas#gl.drag { cursor:grabbing; }
@@ -29,7 +30,7 @@
            box-shadow:0 2px 10px rgba(0,0,0,0.08); }
   header h1 { margin:0; font-size:17px; line-height:22px; }
   header p { margin:2px 0 0; font-size:12.5px; color:var(--grey); line-height:17px; }
-  #panel { position:fixed; right:14px; top:12px; width:236px; max-height:calc(100vh - 24px); overflow:auto; background:var(--card); border-radius:10px;
+  #panel { position:fixed; right:14px; top:12px; width:236px; max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); overflow:auto; background:var(--card); border-radius:10px;
            padding:10px 12px 12px; box-shadow:0 2px 10px rgba(0,0,0,0.08); font-size:13px; }
   #panel h2 { margin:8px 0 6px; font-size:11.5px; letter-spacing:1.2px; color:var(--grey); text-transform:uppercase; }
   #panel h2:first-child { margin-top:0; }
@@ -61,13 +62,13 @@
   .ring { position:absolute; left:0; top:0; width:0; height:0; padding:0; margin:0; border:0; background:none; font:inherit; outline:none; -webkit-tap-highlight-color:transparent; }
   .ring::before { content:''; position:absolute; left:-32px; top:-23px; width:64px; height:46px; pointer-events:auto; cursor:pointer; }
   .ring i { position:absolute; left:0; top:0; width:74px; height:74px; box-sizing:border-box; border-radius:50%; border:5px solid rgba(255,255,255,0.92); background:rgba(255,255,255,0.20); box-shadow:0 0 10px rgba(0,0,0,0.38), inset 0 0 7px rgba(0,0,0,0.22); pointer-events:none; transition:background 0.15s; }
-  .ring:hover i, .ring:focus-visible i { background:rgba(255,255,255,0.55); }
+  .ring:hover i { background:rgba(255,255,255,0.55); } .ring:focus-visible i { background:rgba(255,255,255,0.55); }
   .ring span { position:absolute; left:0; bottom:20px; transform:translateX(-50%); white-space:nowrap; font-size:12px; font-weight:600; color:#fff; background:rgba(31,35,40,0.80); border-radius:12px; padding:3px 10px; opacity:0; transition:opacity 0.35s; pointer-events:none; }
-  .ring:hover span, .ring:focus-visible span, #dots.fresh .ring span { opacity:1; }
+  .ring:hover span, #dots.fresh .ring span { opacity:1; } .ring:focus-visible span { opacity:1; }
   @media (hover: none) { .ring span { opacity:0.92; } }
   @media (max-width: 720px) {
     header { right:14px; padding:8px 10px; max-width:calc(100vw - 120px); } header h1 { font-size:15px; } header p { font-size:11.5px; }
-    #panel { display:none; top:56px; width:min(260px, calc(100vw - 28px)); max-height:calc(100vh - 140px); }
+    #panel { display:none; top:56px; width:min(260px, calc(100vw - 28px)); max-height:calc(100vh - 140px); max-height:calc(100dvh - 140px); }
     #panel.open { display:block; } #panelToggle { display:block; }
     #hint { font-size:11px; bottom:auto; top:auto; bottom:10px; white-space:normal; width:calc(100vw - 60px); text-align:center; }
     #info { bottom:56px; }
@@ -119,6 +120,35 @@ const META = SC.meta || {};
 document.getElementById('sub').textContent = META.sub || '';
 document.getElementById('about').textContent = META.about || '';
 if (META.title) document.getElementById('ttl').textContent = META.title;
+// ------------------------------------------------------------------ the device, and how it went here before
+// Phones and tablets close a page that takes too much memory, and say nothing. So they get pictures no finer than their screens can show, unpacked one after the other.
+// And the page keeps a note of how it goes: was it closed while somebody was looking at it, the next try is lighter by itself, and the one after that is the simple drawing. (#lite=1 or 2 in the address asks for that outright, #lite=0 for the full one.)
+const DEV = (() => {
+  const ua = navigator.userAgent || '', side = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height), ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);      // an iPad calls itself a Mac
+  const ask = /[#&]lite=([012])/.exec(location.hash), phone = side < 600, lite = !!ask || phone || ios || /Android/.test(ua), KEY = 'krophia-3d', now = Date.now(), box = k => { try { return window[k]; } catch (e) { return null; } }, ses = box('sessionStorage'), loc = box('localStorage');
+  const read = s => { try { const v = JSON.parse(s.getItem(KEY)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; } }, write = (s, v) => { try { s.setItem(KEY, JSON.stringify(v)); } catch (e) { } };
+  const old = ses && read(ses), kept = loc && read(loc), osv = ios && /(?: OS |Version[/])([0-9]+)/.exec(ua), week = 6048e5; let lv = 0, q = 0, pose = null;
+  if (lite) {
+    if (kept && kept.lv > 0 && now - kept.t < week) lv = kept.lv;                                   // it was too much for this device within the last week
+    if ((osv && +osv[1] < 17) || navigator.deviceMemory <= 2) lv = Math.max(lv, 1);                 // old phones with little memory start lighter
+    if (old && !old.ask && old.lv > lv) lv = old.lv;
+  }
+  if (old) {
+    const hot = now - old.t < 3e5;                                                                    // its last sign of life is less than five minutes old
+    if (hot && (old.s === 'start' || old.s === 'fine' || old.s === 'early' || old.s === 'seen')) { if (lite) lv++; if (old.s === 'early') q = (old.q || 0) + 1; }      // closed, or its drawing surface taken away, while somebody was looking at it
+    if ((old.s === 'away' || old.s === 'lost' || old.s === 'seen') && old.p && now - old.p.w < 18e5 && old.p.h === location.hash) pose = old.p;        // closed in the background a short while ago: back to where the visitor was
+  }
+  lv = Math.max(0, Math.min(2, Math.round(lv) || 0)); if (lite && !ask && loc && lv > 0 && !(kept && kept.lv === lv && now - kept.t < week)) write(loc, { lv, t: now }); if (ask) lv = +ask[1];
+  const cur = { s: 'start', lv, t: now, q, ask: ask ? 1 : 0 }, tier = Math.min(lv, 1), small = phone || tier > 0, dpr = tier ? 1.5 : 2; if (ses) write(ses, cur);
+  return { phone, lite, small, lv, tier, draw: lv > 1, pose, q, cur, dpr,
+    say(s, p) { cur.s = s; cur.t = Date.now(); if (p !== undefined) cur.p = p || undefined; if (s === 'fine') cur.f = 1; if (ses) write(ses, cur); },      // start, fine (shown for some seconds), away (in the background), left (closed by the visitor), lost / early / seen (drawing surface taken away: unseen / right after the start / later)
+    beat() { cur.t = Date.now(); if (ses) write(ses, cur); },                                                                                              // a sign of life every few seconds
+    ease() { if (cur.lv > 1 && !ask) { cur.lv = 1; if (ses) write(ses, cur); if (loc) write(loc, { lv: 1, t: Date.now() }); } },                           // the real look ran after all
+    side: tier ? 1024 : phone ? 1280 : 4096, keep: !lite ? 4 : tier ? 2 : 3, outs: tier ? 3 : 99, crisp: tier ? Math.ceil(long * dpr * 1.7) : 4096,      // the real look: the side of a place's photos, how many places are kept, how many views out of the windows, how wide a crisp picture is (as high as the screen in the lighter setting). small: the smaller light sheet, paintings and views out of the windows
+    cap: !lite ? 1e9 : small ? 1024 : 2048, sm: !lite ? 0 : tier ? 1024 : 2048, signs: tier ? 4e7 : phone ? 64e6 : 128e6 };                                                                                         // the simple drawing: its paintings and floor pictures, its shadows, and how much all its signs together may take
+})();
+const SHEET = DEV.lite ? { willReadFrequently: true } : undefined;      // phones and tablets paint the signs of the simple drawing on sheets in ordinary memory: that comes back the moment a sheet is let go of, graphics memory only seconds later
+let glGone = 0;                                // 1: the drawing surface was taken away (phones do that in the background), 2: the page is being opened again, or has given up
 const cv = document.getElementById('gl');
 const gl = cv.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: !!window.__keepBuffer });
 if (!gl) { document.getElementById('nogl').style.display = 'flex'; return; }
@@ -339,8 +369,6 @@ function emit(pr) {
   if (pr.tx && TXDEF[pr.tx]) { const T = new Geo(); run(T); skin(T, g, pr.tx); } else run(G);
   if (cast) run(caster);
 }
-SC.prims.forEach(emit);
-
 // ------------------------------------------------------------------ GL helpers
 function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
 function prog(vs, fs) {
@@ -351,11 +379,11 @@ function prog(vs, fs) {
 }
 function upload(G) {
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-  const buf = (data, loc, size) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); };
+  const bs = [], buf = (data, loc, size) => { const b = gl.createBuffer(); bs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); };
   buf(G.p, 0, 3); if (G.n.length) buf(G.n, 1, 3); if (G.c.length) buf(G.c, 2, 3); if (G.x.length) buf(G.x, 3, 2); if (G.uv) buf(G.uv, 4, 2);
-  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(G.i), gl.STATIC_DRAW);
+  const ib = gl.createBuffer(); bs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(G.i), gl.STATIC_DRAW);
   gl.bindVertexArray(null);
-  return { vao, count: G.i.length, min: G.min, max: G.max, ctr: V.mul(V.add(G.min, G.max), 0.5) };
+  return { vao, bs, count: G.i.length, min: G.min, max: G.max, ctr: V.mul(V.add(G.min, G.max), 0.5) };
 }
 
 const VS = `#version 300 es
@@ -418,17 +446,12 @@ const SPOTS = (() => {
   return { n: L.length, p, d, r, c: [...c, cone] };
 })();
 const meshes = {};
-for (const k in batches) if (batches[k].i.length) { meshes[k] = upload(batches[k]); meshes[k].g = k.split('|')[0]; }
-const casterMesh = caster.i.length ? upload(caster) : null;
+let casterMesh = null;
 
 // ------------------------------------------------------------------ textures for panels (art, signs, mural, logo)
-const POCKET = Math.min(screen.width, screen.height) < 600;      // a phone's memory is small: the simple drawing's pictures are kept small there, and every canvas is given back at once
-function pocket(cvs, most = 512) {
-  const k = POCKET ? Math.min(1, most / Math.max(cvs.width, cvs.height)) : 1; if (k === 1) return cvs;
-  const c = document.createElement('canvas'); c.width = Math.max(8, Math.round(cvs.width * k)); c.height = Math.max(8, Math.round(cvs.height * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cvs, 0, 0, c.width, c.height); cvs.width = cvs.height = 0; return c;
-}
-function painter(tex, w, h) {
-  const cvs = document.createElement('canvas'), fit = POCKET && tex.k !== 'reliefpeak' ? Math.min(1, 512 / Math.max(w, h)) : 1; cvs.width = Math.max(8, Math.round(w * fit)); cvs.height = Math.max(8, Math.round(h * fit)); const x = cvs.getContext('2d'); if (fit < 1) x.scale(cvs.width / w, cvs.height / h);
+function painter(tex, w, h, fine) {      // fine (phones and tablets): how fine the sign is painted, 1 = as designed, 0.25 = a quarter of that across
+  const shr = fine && tex.k !== 'reliefpeak' && tex.k !== 'leanslats' ? fine : 1;      // the same strokes on a smaller sheet (two kinds count in dots of their own: they are made smaller afterwards, in makeTex)
+  const cvs = document.createElement('canvas'); cvs.width = Math.max(1, Math.round(w * shr)); cvs.height = Math.max(1, Math.round(h * shr)); const x = cvs.getContext('2d', SHEET); if (shr < 1) x.scale(cvs.width / w, cvs.height / h);
   const cols = tex.cols || ['#2F5D50', '#C2410C', '#E9DCC7', '#1F2328'];
   const bg = tex.bg || '#F4EFE6';
   const k = tex.k;
@@ -626,7 +649,7 @@ function painter(tex, w, h) {
 }
 const panelMeshes = [];
 function tilePainter(tex, w, h) {              // seamless tiles; tex.rep = tile size in metres
-  const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h; const x = cvs.getContext('2d');
+  const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h; const x = cvs.getContext('2d', SHEET);
   let s = tex.seed || 11; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const px = w / tex.rep[0], py = h / tex.rep[1];
   const wrap = (cx, cy, r, fn) => { for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) if (cx + ox > -r && cx + ox < w + r && cy + oy > -r && cy + oy < h + r) fn(cx + ox, cy + oy); };
@@ -681,22 +704,29 @@ function tilePainter(tex, w, h) {              // seamless tiles; tex.rep = tile
 }
 const ANI = gl.getExtension('EXT_texture_filter_anisotropic');
 const aniso = () => { if (ANI) gl.texParameterf(gl.TEXTURE_2D, ANI.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ANI.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); };
-function makeTex(cvs) {
+function makeTex(cvs, max) {
+  const size = [cvs.width, cvs.height], cap = max || DEV.cap;
+  while (Math.max(cvs.width, cvs.height) > cap) {      // phones and tablets: no finer than they can show. Halved step by step, so thin letters stay smooth
+    const k = Math.max(0.5, cap / Math.max(cvs.width, cvs.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(cvs.width * k)); c.height = Math.max(1, Math.round(cvs.height * k));
+    const x = c.getContext('2d', SHEET); x.imageSmoothingQuality = 'high'; x.drawImage(cvs, 0, 0, c.width, c.height); cvs.width = cvs.height = 0; cvs = c;
+  }
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cvs);
   gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  aniso(); t.size = [cvs.width, cvs.height]; return t;
+  aniso(); t.size = size; cvs.width = cvs.height = 0; return t;      // the canvas has done its work: its memory goes back at once, not whenever the browser gets round to it
 }
 function loadPic(tex, m) {            // a picture kept inside the scene data: decode it, then swap it in for the plain placeholder
-  const src = (SC.images || {})[tex.img]; if (!src) return;
+  const src = (SC.images || {})[tex.img], run = plainRun; if (!src) return;
   const show = im => {
-    const c = document.createElement('canvas'); c.width = (tex.px || [im.width])[0]; c.height = (tex.px || [0, im.height])[1];
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    gl.activeTexture(gl.TEXTURE1); const pc = pocket(c), t = makeTex(pc); if (POCKET) { pc.width = pc.height = 0; if (im.close) im.close(); } gl.activeTexture(gl.TEXTURE0); gl.deleteTexture(m.tex); m.tex = t; dirty = true;
+    if (run !== plainRun) { if (im.close) im.close(); return; }      // the drawing was let go of in the meantime
+    const c = document.createElement('canvas'), pw = (tex.px || [im.width])[0], ph = (tex.px || [0, im.height])[1], k = Math.min(1, DEV.cap / Math.max(pw, ph)), x = c.getContext('2d', SHEET); c.width = Math.max(1, Math.round(pw * k)); c.height = Math.max(1, Math.round(ph * k));
+    if (k < 1) x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height); if (im.close) im.close();
+    gl.activeTexture(gl.TEXTURE1); const t = makeTex(c); gl.activeTexture(gl.TEXTURE0); gl.deleteTexture(m.tex); m.tex = t; dirty = true;
   };
   const viaTag = () => { const im = new Image(); im.onload = () => show(im); im.src = src; };
+  if (src.slice(0, 5) !== 'data:') { viaTag(); return; }      // a picture kept in a file of its own
   try {                                 // from the bytes first, which works where a page may not load data: pictures
     const bin = atob(src.slice(src.indexOf(',') + 1)), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     createImageBitmap(new Blob([u8], { type: src.slice(5, src.indexOf(';')) })).then(show, viaTag);
@@ -705,9 +735,23 @@ function loadPic(tex, m) {            // a picture kept inside the scene data: d
 const txTex = {};
 function tileTex(name) {
   if (txTex[name]) return txTex[name]; const d = TXDEF[name], base = d.of ? TXDEF[d.of] : d;
-  const t = makeTex(pocket(tilePainter(base, base.px[0], base.px[1]))); gl.bindTexture(gl.TEXTURE_2D, t);
+  const t = makeTex(tilePainter(base, base.px[0], base.px[1])); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT); return (txTex[name] = t);
 }
+let lmTex = null, shTex = null, LVP = null, plainOn = 0, plainRun = 0, plainTimer = 0;      // plainOn 0: the simple drawing is not there, 1: being made, 2: ready
+const SM = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), DEV.sm || (Math.min(screen.width, screen.height) < 820 ? 2048 : 4096)), Ldir = V.norm([-0.32, 1.0, -0.42]);
+// Phones and tablets paint every sign only as fine as it shows on the screen right now, and paint it anew when you come nearer: the one that needs it most first, one a picture. Far signs are small, so all 74 together take little.
+const signFit = m => { const d = Math.max(0.4, V.len(V.sub(m.ctr, cam.eye)) - m.wid * 0.5), s = cv.height / (2 * Math.tan(cam.fov / 2)) / d * m.wid / m.px[0] * 1.1; let k = 1; while (k > 0.07 && k * 0.5 >= s) k *= 0.5; return k; };
+function signStep() {
+  let best = null, gain = 1.9, sum = 0, far = 0; const L = panelMeshes.filter(m => m.pn && m.pn.tex.k !== 'img');
+  for (const m of L) { sum += m.px[0] * m.px[1] * m.k * m.k * 5.4; const k = signFit(m); if (k / m.k > gain) { gain = k / m.k; best = m; m.to = k; } }
+  if (!best && sum > DEV.signs) for (const m of L) { const k = signFit(m), g = m.px[0] * m.px[1] * m.k * m.k; if (m.k / k > 1.9 && g > far) { far = g; best = m; m.to = k; } }      // too much kept: the largest sign that is far finer than it shows gives its memory back
+  if (!best) return; const m = best; gl.activeTexture(gl.TEXTURE1); const t = makeTex(painter(m.pn.tex, m.px[0], m.px[1], m.to), Math.ceil(Math.max(m.px[0], m.px[1]) * m.to)); gl.activeTexture(gl.TEXTURE0); gl.deleteTexture(m.tex); m.tex = t; m.k = m.to; dirty = true;
+}
+async function plainBuild() {            // the simple drawing: made when it is first shown, a few pieces between two pictures, so that the page stays awake meanwhile
+  plainOn = 1; const run = ++plainRun; let t0 = performance.now(); const tell = setTimeout(() => { if (plainOn === 1 && !noteEl.textContent) note('Loading the room…'); }, 300), rest = async () => { if (performance.now() - t0 > 14) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); gl.activeTexture(gl.TEXTURE0); } };
+  gl.activeTexture(gl.TEXTURE0); for (let i = 0; i < SC.prims.length; i++) { emit(SC.prims[i]); if (!(i & 31)) await rest(); }
+  casterMesh = caster.i.length ? upload(caster) : null;
 for (const pn of (SC.panels || [])) {
   const G = new Geo(); G.uv = [];
   let wid, hei;
@@ -741,13 +785,13 @@ for (const pn of (SC.panels || [])) {
   const asp = wid / hei; const PX = 1024 * (pn.tex.res || 1);
   const w = Math.max(64, Math.min(4096, Math.round(asp >= 1 ? PX * Math.min(asp, 4) : PX * asp))), h = Math.max(64, Math.min(4096, Math.round(asp >= 1 ? PX * Math.min(asp, 4) / asp : PX)));
   const pxs = pn.tex.px || [w, h];
-  const m = upload(G); const pc = pocket(painter(pn.tex, pxs[0], pxs[1])); m.tex = makeTex(pc); if (POCKET) pc.width = pc.height = 0; m.g = pn.g || 'main'; m.lit = pn.lit || 0; m.glow = pn.glow || 0; if (pn.dim) m.tint = [pn.dim, pn.dim, pn.dim];
+  const m = upload(G); if (DEV.lite) { m.pn = pn; m.px = pxs; m.wid = wid; m.k = signFit(m); m.tex = makeTex(painter(pn.tex, pxs[0], pxs[1], m.k), Math.ceil(Math.max(pxs[0], pxs[1]) * m.k)); } else m.tex = makeTex(painter(pn.tex, pxs[0], pxs[1])); m.g = pn.g || 'main'; m.lit = pn.lit || 0; m.glow = pn.glow || 0; if (pn.dim) m.tint = [pn.dim, pn.dim, pn.dim];
   if (pn.tex.k === 'img') loadPic(pn.tex, m);
-  panelMeshes.push(m);
+  panelMeshes.push(m); await rest();
 }
-for (const k in txBatches) { const [g, tx] = k.split('|'); const m = upload(txBatches[k]); m.tex = tileTex(tx); m.g = g; m.lit = 0; m.solid = 1; panelMeshes.unshift(m); }
+for (const k in txBatches) { const [g, tx] = k.split('|'); const m = upload(txBatches[k]); m.tex = tileTex(tx); m.g = g; m.lit = 0; m.solid = 1; panelMeshes.unshift(m); await rest(); }
 // light pools: a small plan-shaped picture of where the hanging lights fall
-const lmTex = (() => {
+lmTex = (() => {
   const c = document.createElement('canvas'); c.width = 128; c.height = 512; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 128, 512); x.globalCompositeOperation = 'lighter';
   for (const L of (SC.lights || [])) {
     x.save(); if (L.clip) { x.beginPath(); x.rect(L.clip[0] * 16, L.clip[1] * 16, (L.clip[2] - L.clip[0]) * 16, (L.clip[3] - L.clip[1]) * 16); x.clip(); }
@@ -758,15 +802,13 @@ const lmTex = (() => {
   }
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
   for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
-  return t;
+  c.width = c.height = 0; return t;
 })();
 // frames added after the batches were uploaded: rebuild those batch meshes
 for (const k in batches) if (batches[k].i.length && (!meshes[k] || meshes[k].count !== batches[k].i.length)) { meshes[k] = upload(batches[k]); meshes[k].g = k.split('|')[0]; }
 
 // ------------------------------------------------------------------ shadow map (static scene: rendered once)
-const SM = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), (Math.min(screen.width, screen.height) < 820 ? 2048 : 4096));
-const Ldir = V.norm([-0.32, 1.0, -0.42]);
-let LVP;
+gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.colorMask(true, true, true, true);      // the real look may have drawn in between
 {
   const ctr = [4, 1.4, 15];
   const eye = V.add(ctr, V.mul(Ldir, 40));
@@ -778,7 +820,7 @@ let LVP;
   }
   LVP = M.mul(M.ortho(lo[0], hi[0], lo[1], hi[1], -hi[2] - 2, -lo[2] + 2), view);
 }
-const shTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, shTex);
+shTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shTex);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SM, SM, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -789,7 +831,17 @@ gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
 gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
 gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3.0);
 if (casterMesh) { gl.useProgram(PS.p); gl.uniformMatrix4fv(PS.u.uLVP, false, LVP); gl.bindVertexArray(casterMesh.vao); gl.drawElements(gl.TRIANGLES, casterMesh.count, gl.UNSIGNED_INT, 0); }
-gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(shFB); gl.bindVertexArray(null);
+  for (const G of [caster, ...Object.values(batches), ...Object.values(txBatches)]) Object.assign(G, new Geo(), G.uv ? { uv: [] } : null);      // the lists the shapes were made from are not needed any more
+  for (const k in batches) delete batches[k]; for (const k in txBatches) delete txBatches[k];
+  clearTimeout(tell); if (noteEl.textContent === 'Loading the room…' && !real.said) note(''); if (DEV.draw && real.ok && run === 1) note('The real look did not load here. This is the simple drawing.', 7000);      // it was too much for this device twice
+  plainOn = 2; dirty = true;
+}
+function plainFree() {                   // phones and tablets let go of the simple drawing as soon as the real look draws again, before its photos are unpacked
+  plainTimer = 0; if (plainOn !== 2 || !canLook()) return; plainOn = 0; plainRun++;
+  for (const m of [...Object.values(meshes), ...panelMeshes, casterMesh]) if (m) { gl.deleteVertexArray(m.vao); for (const b of m.bs) gl.deleteBuffer(b); if (m.tex) gl.deleteTexture(m.tex); }
+  for (const k in meshes) delete meshes[k]; for (const k in txTex) delete txTex[k]; panelMeshes.length = 0; casterMesh = null; gl.deleteTexture(lmTex); gl.deleteTexture(shTex); lmTex = shTex = null;
+}
 
 // ------------------------------------------------------------------ camera
 const HALL = { u0: 0, u1: 8, y0: 0, y1: META.yRear || 31 };
@@ -1091,9 +1143,11 @@ document.getElementById('panelToggle').onclick = () => { if (panel.classList.tog
 // On top of that, every standing place has six true-light photos all round (look/<place>/px nx pz nz up dn .webp) and a crisp one for every view that starts there (viewNN.webp). Standing on a place, its photos are shown as they are; a few steps from it they have faded over into the room's own colours.
 const HP = new URLSearchParams(location.hash.slice(1));
 const STOPS = SC.stops || [], SPOT = {}; STOPS.forEach(s => { s.w = W(s.eye[0], s.eye[1], s.eye[2]); SPOT[s.id] = s; });
-const SMALL = Math.min(screen.width, screen.height) < 600, SIDE_MAX = SMALL ? 1024 : 4096, KEEP = SMALL ? 2 : 4;
+const SMALL = DEV.small, SIDE_MAX = DEV.side, KEEP = DEV.keep;      // what this device gets is worked out in one place: DEV, at the top of the page
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;      // people who ask their device for less motion get a soft change of picture instead of a glide
-const real = { ok: STOPS.length > 0, on: STOPS.length > 0 && HP.get('look') !== 'draw', at: null, alpha: 0, want: 0, A: null, src: [], move: null, job: 0, spin: null, after: null, push: [0, 0], run: [0, 0], still: 9, res: 1, slow: 0 };
+const real = { ok: STOPS.length > 0, on: STOPS.length > 0 && HP.get('look') !== 'draw' && !DEV.draw && !(DEV.pose && DEV.pose.on === false), at: null, alpha: 0, want: 0, A: null, src: [], move: null, job: 0, spin: null, after: null, push: [0, 0], run: [0, 0], still: 9, res: 1, slow: 0 };
+let beat = 1 / 60, drawn = -1; const beats = [];      // how often this screen shows a new picture at all, measured while nothing is drawn: a phone that saves power shows 30 a second, and is not slow for that
+const early = {}; { const v = VIEWS[HP.get('v') !== null ? Math.max(0, Math.min(VIEWS.length - 1, +HP.get('v'))) : 0], id = DEV.pose && SPOT[DEV.pose.at] ? DEV.pose.at : v && v.stop; if (real.on && SPOT[id]) for (const f of ['px', 'nx', 'pz', 'nz', 'up', 'dn']) { const p = id + '/' + f; if (!document.getElementById('look/' + p)) (early[p] = fetch('look/' + p + '.webp')).catch(() => {}); } }      // the photos of the first place are asked for right away, while the page is still getting ready
 const FULL = `#version 300 es
 precision highp float; out vec2 vN; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vN=p*2.0-1.0; gl_Position=vec4(vN,0.99999,1.0); }`;
 const SOLID = `#version 300 es
@@ -1211,22 +1265,91 @@ function note(t, ms) { clearTimeout(noteTimer); noteEl.textContent = t || ''; no
 const nextFrame = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
 const unpack = el => { const b = atob(el.textContent.trim()), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };      // the one-file copy carries its pictures inside
 const bar = f => { const e = document.querySelector('#loading i'); if (e) e.style.setProperty('--p', Math.round(f * 100) + '%'); }; let got = 0;
-async function bitmap(path, max) {                // one picture, unpacked away from the page's own work
-  const el = document.getElementById('look/' + path); let blob;
-  if (el) blob = new Blob([unpack(el)], { type: 'image/webp' });
-  else { const r = await fetch('look/' + path + '.webp'); if (!r.ok) throw new Error(path + ' ' + r.status); blob = await r.blob(); }
-  let pic; try { pic = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { pic = new Image(); pic.src = URL.createObjectURL(blob); await pic.decode(); }
-  if (!real.begun) bar(Math.min(0.98, ++got / 6)); if (pic.width <= max) return pic;
-  const c = document.createElement('canvas'), k = max / pic.width; c.width = max; c.height = Math.round(pic.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(pic, 0, 0, c.width, c.height); return c;
+const freePic = p => { if (!p) return; if (p.close) p.close(); else if (p.getContext) p.width = p.height = 0; else if (p.removeAttribute) p.removeAttribute('src'); };      // a picture that has been handed to the graphics memory gives its own memory back at once: phones do not get round to that by themselves in time
+// Phones and tablets unpack one picture at a time, the one somebody is waiting for first. Memory that went through a canvas comes back only two to three seconds after it was let go of (measured in Safari's engine),
+// so work that needs a lot of it (cost, in bytes) waits until the last such work has been given back, unless somebody is waiting for it.
+const line = [], spent = []; let lineBusy = false;
+const heavy = () => { const t = performance.now(); while (spent.length && t - spent[0][0] > 2700) spent.shift(); let n = 0; for (const q of spent) n += q[1]; return n; };
+const within = (p, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('too slow')), ms); p.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); no(e); }); });
+async function pump() {
+  lineBusy = true;
+  while (line.length) {
+    let i = line.findIndex(j => j.who && j.who.first); if (i < 0) { const h = heavy(); i = line.findIndex(j => !j.cost || !h || h + j.cost <= 5e7); if (i < 0) { await new Promise(r => setTimeout(r, 150)); continue; } }
+    const j = line.splice(i, 1)[0]; if (j.cost) spent.push([performance.now(), j.cost]); try { j.ok(await within(Promise.resolve().then(j.f), 20000)); } catch (e) { j.no(e); }
+  }
+  lineBusy = false;
 }
+function inTurn(f, who, cost) { if (!DEV.lite) return f(); return new Promise((ok, no) => { line.push({ f, ok, no, who, cost: cost || 0 }); if (!lineBusy) pump(); }); }
+async function blobOf(path) {                     // the bytes of one picture, as they came
+  const el = document.getElementById('look/' + path); if (el) return new Blob([unpack(el)], { type: 'image/webp' });
+  const e = early[path]; if (e) { delete early[path]; try { const r = await e; if (r.ok) return await r.blob(); } catch (x) { } }
+  const r = await fetch('look/' + path + '.webp'); if (!r.ok) throw new Error(path + ' ' + r.status); return r.blob();
+}
+async function sizeOf(blob) {                     // how wide and high a picture is, read from its first bytes without unpacking it (WebP, all three kinds)
+  try {
+    const b = new Uint8Array(await blob.slice(0, 30).arrayBuffer()), k = String.fromCharCode(b[12], b[13], b[14], b[15]); if (b.length < 30 || b[0] !== 82 || b[1] !== 73 || b[8] !== 87 || b[9] !== 69) return null;
+    if (k === 'VP8X') return [1 + (b[24] | b[25] << 8 | b[26] << 16), 1 + (b[27] | b[28] << 8 | b[29] << 16)];
+    if (k === 'VP8L' && b[20] === 47) return [1 + (b[21] | (b[22] & 63) << 8), 1 + (b[22] >> 6 | b[23] << 2 | (b[24] & 15) << 10)];
+    if (k === 'VP8 ' && b[23] === 157 && b[24] === 1 && b[25] === 42) return [(b[26] | b[27] << 8) & 16383, (b[28] | b[29] << 8) & 16383];
+  } catch (e) { }
+  return null;
+}
+async function picOf(blob, max, fine) {           // one picture, unpacked away from the page's own work, and no larger than asked for. fine: a sheet of paintings, made smaller the careful way as before
+  const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }; let pic = null;
+  if (!fine && max < 4096) {                      // made smaller while it is unpacked: no second copy on a canvas, which a phone keeps for seconds
+    const z = await sizeOf(blob); if (z && z[0] > max) try { const w = max, h = Math.max(1, Math.round(z[1] * max / z[0])), p = await createImageBitmap(blob, Object.assign({ resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }, o)); if (p.width === w && p.height === h) pic = p; else freePic(p); } catch (e) { }
+  }
+  if (!pic) try { pic = await createImageBitmap(blob, o); } catch (e) { const url = URL.createObjectURL(blob); pic = new Image(); pic.src = url; try { await pic.decode(); } finally { URL.revokeObjectURL(url); } }
+  if (!real.begun) bar(Math.min(0.98, ++got / 6)); if (pic.width <= max) return pic;
+  const c = document.createElement('canvas'), k = max / pic.width; c.width = max; c.height = Math.round(pic.height * k); const x = c.getContext('2d'); if (!x) { freePic(pic); throw new Error('no room for a picture of ' + max); } x.imageSmoothingQuality = 'high'; x.drawImage(pic, 0, 0, c.width, c.height); freePic(pic); return c;
+}
+const bitmap = async (path, max) => picOf(await blobOf(path), max);
 const smooth = (T) => { gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); };
 
 // ---- the room itself and everything loose in it: true shapes, and the colour of every spot
 let hall = null, things = null;
-async function bytes(name) {
-  const el = document.getElementById('look/' + name); let B; if (el) B = unpack(el); else { const r = await fetch('look/' + name + '.bin'); if (!r.ok) throw new Error(name + ' ' + r.status); B = new Uint8Array(await r.arrayBuffer()); }
-  return B[0] === 31 && B[1] === 139 ? new Response(new Blob([B]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : B.buffer;
+async function packed(name) { const el = document.getElementById('look/' + name); if (el) return unpack(el); const r = await fetch('look/' + name + '.bin'); if (!r.ok) throw new Error(name + ' ' + r.status); return new Uint8Array(await r.arrayBuffer()); }
+function inflate(B) {                             // unpacks gzip by hand, for phones that cannot do it by themselves (iPhones from before spring 2023)
+  let p = 10, o = 0, bb = 0, bn = 0; const flg = B[3], n = B.length, out = new Uint8Array((B[n - 4] | B[n - 3] << 8 | B[n - 2] << 16 | B[n - 1] << 24) >>> 0);
+  if (flg & 4) p += 2 + (B[p] | B[p + 1] << 8); if (flg & 8) while (B[p++]); if (flg & 16) while (B[p++]); if (flg & 2) p += 2;
+  const bits = k => { while (bn < k) { bb |= B[p++] << bn; bn += 8; } const v = bb & ((1 << k) - 1); bb >>>= k; bn -= k; return v; };
+  const table = (len, a, n) => {                  // for every run of bits that can come: which sign it stands for, and how many of the bits are its own
+    let max = 0; for (let i = 0; i < n; i++) if (len[a + i] > max) max = len[a + i]; const cnt = new Uint16Array(17), tab = new Uint16Array(1 << max); for (let i = 0; i < n; i++) cnt[len[a + i]]++; cnt[0] = 0;
+    let code = 0; const next = new Uint16Array(17); for (let b = 1; b <= max; b++) { code = (code + cnt[b - 1]) << 1; next[b] = code; }
+    for (let i = 0; i < n; i++) { const l = len[a + i]; if (!l) continue; let c = next[l]++, r = 0; for (let j = 0; j < l; j++) { r = r << 1 | (c & 1); c >>= 1; } for (let k = r; k < tab.length; k += 1 << l) tab[k] = i << 4 | l; }
+    return [tab, max];
+  };
+  const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LE = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0], DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], DE = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13], ORD = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+  for (let last = 0; !last;) {
+    last = bits(1); const type = bits(2); let L, D;
+    if (type === 0) { bits(bn & 7); p -= bn >> 3; bb = bn = 0; const len = B[p] | B[p + 1] << 8; p += 4; out.set(B.subarray(p, p + len), o); o += len; p += len; continue; }
+    if (type === 1) { const len = new Uint8Array(320); len.fill(8, 0, 144); len.fill(9, 144, 256); len.fill(7, 256, 280); len.fill(8, 280, 288); len.fill(5, 288, 320); L = table(len, 0, 288); D = table(len, 288, 32); }
+    else if (type === 2) {
+      const nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, cl = new Uint8Array(19), len = new Uint8Array(nl + nd); for (let i = 0; i < nc; i++) cl[ORD[i]] = bits(3); const [ct, cm] = table(cl, 0, 19);
+      for (let i = 0; i < nl + nd;) { while (bn < cm) { bb |= B[p++] << bn; bn += 8; } const e = ct[bb & ((1 << cm) - 1)], l = e & 15, s = e >> 4; if (!l) throw new Error('packed data broken'); bb >>>= l; bn -= l;
+        if (s < 16) len[i++] = s; else { const v = s === 16 ? len[i - 1] : 0; let k = s === 16 ? 3 + bits(2) : s === 17 ? 3 + bits(3) : 11 + bits(7); while (k--) len[i++] = v; } }
+      L = table(len, 0, nl); D = table(len, nl, nd);
+    } else throw new Error('packed data broken');
+    const lt = L[0], lm = L[1], lk = (1 << lm) - 1, dt = D[0], dm = D[1], dk = (1 << dm) - 1;
+    for (;;) {
+      while (bn < lm) { bb |= B[p++] << bn; bn += 8; } let e = lt[bb & lk], l = e & 15, s = e >> 4; if (!l) throw new Error('packed data broken'); bb >>>= l; bn -= l;
+      if (s < 256) { out[o++] = s; continue; } if (s === 256) break;
+      s -= 257; const len = LB[s] + (LE[s] ? bits(LE[s]) : 0); while (bn < dm) { bb |= B[p++] << bn; bn += 8; } e = dt[bb & dk]; l = e & 15; if (!l) throw new Error('packed data broken'); bb >>>= l; bn -= l; s = e >> 4;
+      const from = o - DB[s] - (DE[s] ? bits(DE[s]) : 0); if (from < 0) throw new Error('packed data broken'); for (let i = 0; i < len; i++) out[o + i] = out[from + i]; o += len;
+    }
+  }
+  return out;
 }
+async function unpacked(B) {
+  if (!(B[0] === 31 && B[1] === 139)) return B.buffer;
+  if (window.DecompressionStream) try { return await new Response(new Blob([B]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); } catch (e) { }
+  return inflate(B).buffer;
+}
+const bytes = async name => unpacked(await packed(name));
+// Some numbers belong to a whole triangle and are taken from its last corner (flat). Apple's graphics chips take them from the first one, so there the browser quietly re-sorts the list of corners at every single draw call,
+// into memory it never gives back: 88 MB after the first step through the room, and more with every new thing that comes into view. Where the browser lets a page say "first corner", this page says so and sorts its lists itself, once (turn): the same picture, without that work.
+const PV = (x => { if (!x) return false; try { x.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); return true; } catch (e) { return false; } })(gl.getExtension('WEBGL_provoking_vertex'));
+const turn = ix => { if (PV) for (let i = 0; i + 2 < ix.length; i += 3) { const c = ix[i + 2]; ix[i + 2] = ix[i + 1]; ix[i + 1] = ix[i]; ix[i] = c; } return ix; };
 const zig = z => z & 1 ? -((z + 1) >> 1) : z >> 1, store = (data, what) => { const b = gl.createBuffer(); gl.bindBuffer(what || gl.ARRAY_BUFFER, b); gl.bufferData(what || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
 function headOf(buf) { const n = new DataView(buf).getUint32(0, true); return [JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), 4 + n, new Uint8Array(buf)]; }
 function glows(L) { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); store(new Float32Array(L.flat())); [[0, 4, 0], [1, 4, 16], [2, 3, 32], [3, 3, 44]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 56, o); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null); return { vao, n: L.length }; }
@@ -1235,7 +1358,7 @@ function readHall(buf) {                          // walls, floors, ceiling, fur
   for (let a = 0; a < 3; a++) { let q = 0; for (let i = 0; i < h.v; i++) { q = (q + U[at + i]) & 255; F3[i * 5 + a] = (c[a][i] * 256 + q) / 16777215; } at += h.v; }
   for (let i = 0; i < h.v; i++) { p[i * 10 + 7] = c[3][i]; p[i * 10 + 8] = c[4][i]; }
   let r = at + h.f, k = 0, s = 0; const g = r + h.t * 3; for (let f = 0; f < h.f; f++) { const n = U[at + f]; for (let j = (n - 2) * 3; j > 0; j--) ix[k++] = s + U[r++]; if (h.g) { const K = U[g + f], A = U[g + h.f + f] << 8, pic = (K & 15) === 5 || (K & 15) === 6 || (K & 15) === 14; for (let j = 0; j < n; j++) p[(s + j) * 10 + 6] = (pic ? (K & 15) | ((K >> 4) + (K & 64 ? 4 - j : j) & 3) << 4 : K) | A; } s += n; }      // the fourth number: what kind of surface it is, and where its grain starts
-  const vao = gl.createVertexArray(); gl.bindVertexArray(vao); store(p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 14); gl.enableVertexAttribArray(12); gl.vertexAttribPointer(12, 2, gl.UNSIGNED_BYTE, false, 20, 12); store(ix, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null);
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao); store(p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 14); gl.enableVertexAttribArray(12); gl.vertexAttribPointer(12, 2, gl.UNSIGNED_BYTE, false, 20, 12); store(turn(ix), gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null);
   const parts = {}; for (const [n, a, b] of h.parts) parts[n] = [a, b]; return { vao, parts, lo: h.lo, sz: h.sz, lod: h.lod || [[], []], tile: h.tile && h.tile.length ? new Float32Array(h.tile.flat()) : null, glow: h.glow && h.glow.length && PGLOW ? glows(h.glow) : null };
 }
 function readThings(buf) {                        // chairs, plants, sofas, cups ...
@@ -1245,7 +1368,7 @@ function readThings(buf) {                        // chairs, plants, sofas, cups
     for (let i = 0; i < h.k; i++) { M.set(m.subarray(i * 12, i * 12 + 12), i * 13); M[i * 13 + 12] = first; first += h.v; }      // the thirteenth number: where the colours of this copy begin
     for (let a = 0; a < 3; a++) { let q = 0, lo = 65535, hi = 0; for (let i = 0; i < h.v; i++, vi++) { q = (q + zig(U[P0 + vi] | U[P0 + nv + vi] << 8)) & 65535; p[i * 4 + a] = q; if (q < lo) lo = q; if (q > hi) hi = q; } mid[a] = (lo + hi) / 2; half[a] = (hi - lo) / 2; }
     let top = 0; for (let i = 0; i < ix.length; i++, ii++) { const c = U[I0 + ii] | U[I0 + nt + ii] << 8; ix[i] = top - c; if (!c) top++; }
-    const vao = gl.createVertexArray(), C = []; gl.bindVertexArray(vao); store(p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, 8, 0); store(ix, gl.ELEMENT_ARRAY_BUFFER);
+    const vao = gl.createVertexArray(), C = []; gl.bindVertexArray(vao); store(p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, 8, 0); store(turn(ix), gl.ELEMENT_ARRAY_BUFFER);
     const mb = store(M); for (let r = 0; r < 4; r++) { gl.enableVertexAttribArray(8 + r); gl.vertexAttribPointer(8 + r, r < 3 ? 4 : 1, gl.FLOAT, false, 52, r * 16); gl.vertexAttribDivisor(8 + r, 1); } gl.bindVertexArray(null);
     for (let i = 0; i < h.k; i++) for (let r = 0; r < 3; r++) { const o = i * 13 + r * 4; C.push(M[o] * mid[0] + M[o + 1] * mid[1] + M[o + 2] * mid[2] + M[o + 3]); }
     return { n: h.n, leaf: /broad|palm|plants|hanging|mini|tree/.test(h.n), hangs: /^(hanging|head)/.test(h.n), clear: !!h.g, vao, mb, M, C, half, r: h.r, k: h.k, count: ix.length, now: new Float32Array(M.length) };
@@ -1258,11 +1381,11 @@ function readPoints(buf) {                        // the colour of every single 
   const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W0, rows); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W0, rows, gl.RGBA, gl.UNSIGNED_BYTE, o); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.activeTexture(gl.TEXTURE0); return t;
 }
 function readLight(pic) {
-  const T = gl.TEXTURE_2D, t = gl.createTexture(), x = gl.getExtension('EXT_texture_filter_anisotropic'); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, pic.width > 2048 ? 3 : 2, gl.RGBA8, pic.width, pic.height); gl.texSubImage2D(T, 0, 0, 0, pic.width, pic.height, gl.RGBA, gl.UNSIGNED_BYTE, pic); if (pic.close) pic.close(); gl.generateMipmap(T); smooth(T);
+  const T = gl.TEXTURE_2D, t = gl.createTexture(), x = gl.getExtension('EXT_texture_filter_anisotropic'); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, pic.width > 2048 ? 3 : 2, gl.RGBA8, pic.width, pic.height); gl.texSubImage2D(T, 0, 0, 0, pic.width, pic.height, gl.RGBA, gl.UNSIGNED_BYTE, pic); freePic(pic); gl.generateMipmap(T); smooth(T);
   if (x) gl.texParameterf(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); gl.activeTexture(gl.TEXTURE0); return t;
 }
 function readRound(pic) {                         // the all-round picture behind the ribbed glass
-  const T = gl.TEXTURE_2D, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, 1 + Math.floor(Math.log2(pic.width)), gl.RGBA8, pic.width, pic.height); gl.texSubImage2D(T, 0, 0, 0, pic.width, pic.height, gl.RGBA, gl.UNSIGNED_BYTE, pic); if (pic.close) pic.close();
+  const T = gl.TEXTURE_2D, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, 1 + Math.floor(Math.log2(pic.width)), gl.RGBA8, pic.width, pic.height); gl.texSubImage2D(T, 0, 0, 0, pic.width, pic.height, gl.RGBA, gl.UNSIGNED_BYTE, pic); freePic(pic);
   gl.generateMipmap(T); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.activeTexture(gl.TEXTURE0); return t;
 }
 function readGrain(pic) {                         // four sheets of fine grain, half a metre by one metre each, one below the other in the picture
@@ -1270,24 +1393,32 @@ function readGrain(pic) {                         // four sheets of fine grain, 
   gl.activeTexture(gl.TEXTURE11); gl.bindTexture(T, t); gl.texStorage3D(T, 1 + Math.floor(Math.log2(Math.max(w, h))), gl.R8, w, h, 4); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   for (let i = 0; i < 4; i++) { if (pic) { g.drawImage(pic, 0, -h * i); const d = g.getImageData(0, 0, w, h).data; for (let j = 0; j < o.length; j++) o[j] = d[j * 4 + 1]; } gl.texSubImage3D(T, 0, 0, 0, i, w, h, 1, gl.RED, gl.UNSIGNED_BYTE, o); }
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.generateMipmap(T); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
-  if (x) gl.texParameterf(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); if (pic && pic.close) pic.close(); gl.activeTexture(gl.TEXTURE0); return t;
+  if (x) gl.texParameterf(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); freePic(pic); c.width = c.height = 0; gl.activeTexture(gl.TEXTURE0); return t;
 }
 function layers(pic, unit) {                      // square pictures below one another become the layers of one texture
   const T = gl.TEXTURE_2D_ARRAY, t = gl.createTexture(), w = pic ? pic.width : 1, k = pic ? Math.round(pic.height / w) : 1, x = gl.getExtension('EXT_texture_filter_anisotropic'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = w; g.fillStyle = '#808080'; g.fillRect(0, 0, w, w);
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(T, t); gl.texStorage3D(T, 1 + Math.floor(Math.log2(w)), gl.RGBA8, w, w, k); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   for (let i = 0; i < k; i++) { if (pic) g.drawImage(pic, 0, i * w, w, w, 0, 0, w, w); gl.texSubImage3D(T, 0, 0, 0, i, w, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, c); }
   gl.generateMipmap(T); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  if (x) gl.texParameterf(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); if (pic && pic.close) pic.close(); gl.activeTexture(gl.TEXTURE0); return { t, w };
+  if (x) gl.texParameterf(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); freePic(pic); c.width = c.height = 0; gl.activeTexture(gl.TEXTURE0); return { t, w };
 }
 async function loadPics() {                       // the sharp paintings come right after the room
-  for (const [k, name, n, unit, full] of [['big', 'pics', 0, 12, 1024]]) if (hall && hall.lod[n].length) try { const p = await again(() => bitmap(name, SMALL ? 512 : 1024), 2); await nextFrame(); const L = layers(p, unit), old = hall[k]; hall[k] = L.t; hall[k + 'L'] = hall.lod[n].map(q => Math.max(0, q + Math.log2(L.w / full))); if (old) gl.deleteTexture(old); dirty = true; await nextFrame(); } catch (e) { }
+  for (const [k, name, n, unit, full] of [['big', 'pics', 0, 12, 1024]]) if (hall && hall.lod[n].length) try { const b = await again(() => blobOf(name), 2), z = await sizeOf(b); await inTurn(async () => { const p = await picOf(b, SMALL ? 512 : 1024, true); await nextFrame(); const L = layers(p, unit), old = hall[k]; hall[k] = L.t; hall[k + 'L'] = hall.lod[n].map(q => Math.max(0, q + Math.log2(L.w / full))); if (old) gl.deleteTexture(old); dirty = true; await nextFrame(); }, null, z ? z[0] * z[1] * 6 : 4e7); } catch (e) { }
 }
 const again = async (f, n = 3) => { for (let i = 1; ; i++) try { return await f(); } catch (e) { if (i >= n) throw e; await new Promise(r => setTimeout(r, 1200 * i)); } };
 let coming = null; const loadRoom = () => coming || (coming = (async () => {
   try {
+    if (DEV.lite) {                               // phones and tablets: everything is fetched together, then unpacked one thing after the other, and each is let go of as soon as it is in the graphics memory. (Whatever is added to the list below belongs here as well.)
+      const F = [again(() => packed('room')), again(() => packed('shapes')), again(() => packed('points')), again(() => blobOf(SMALL ? 'light_s' : 'light')), again(() => blobOf('grain'), 2).catch(() => null), again(() => blobOf('pics_s'), 3), again(() => blobOf('rib'), 2).catch(() => null)];
+      const now = { first: true }, step = (f, cost) => inTurn(async () => { const v = await f(); await nextFrame(); return v; }, now, cost), take = async i => { const v = await F[i]; F[i] = null; return v; }; await Promise.all(F);
+      const h = await step(async () => readHall(await unpacked(await take(0)))), t = await step(async () => readThings(await unpacked(await take(1)))); h.pts = await step(async () => readPoints(await unpacked(await take(2))));
+      h.light = await step(async () => readLight(await picOf(await take(3), SMALL ? 2048 : 4096))); const q = await take(6), e = await take(4); h.rib = q ? await step(async () => readRound(await picOf(q, 1024))).catch(() => null) : null;
+      h.grain = await step(async () => readGrain(e ? await picOf(e, 4096).catch(() => null) : null)); h.big = layers(null, 12).t; h.few = await step(async () => layers(await picOf(await take(5), SMALL ? 512 : 1024, true), 15).t, 4e7); things = t; hall = h; shun();
+    } else {
     const [a, b, c, d, e, s, q] = await Promise.all([again(() => bytes('room')), again(() => bytes('shapes')), again(() => bytes('points')), again(() => bitmap(SMALL ? 'light_s' : 'light', SMALL ? 2048 : 4096)), again(() => bitmap('grain', 4096), 2).catch(() => null), again(() => bitmap('pics_s', SMALL ? 512 : 1024), 3), again(() => bitmap('rib', 1024), 2).catch(() => null)]); await nextFrame();
     const h = readHall(a); await nextFrame(); const t = readThings(b); await nextFrame(); h.pts = readPoints(c); h.light = readLight(d); h.rib = q ? readRound(q) : null; await nextFrame(); h.grain = readGrain(e); h.big = layers(null, 12).t; h.few = layers(s, 15).t; await nextFrame(); things = t; hall = h; shun();
-  } catch (e) { console.warn('The room did not load:', e.message); real.ok = false; for (const q of document.querySelectorAll('.lookonly')) q.style.display = 'none'; note('The real look did not load here. This is the simple drawing.', 6000); if (real.on) { leave(); real.on = false; } }      // never half a room: then the simple drawing does the job, and you walk in it the same way
+    }
+  } catch (e) { console.warn('The room did not load:', e.message); real.ok = false; for (const q of document.querySelectorAll('.lookonly')) q.style.display = 'none'; note('The real look did not load here. This is the simple drawing.', 6000); if (real.on) { leave(); real.on = false; } letGo(true); }      // never half a room: then the simple drawing does the job, and you walk in it the same way
   dirty = true;
 })());
 const outdoorsOf = e => e[1] > 2.72 || e[0] < 0 || e[0] > 8 || e[2] < 0 || e[2] > HALL.y1;      // looking in from above or from outside: no ceiling, and walls only from their inner side
@@ -1301,8 +1432,15 @@ function drawThings(VP, Pg, above, off, clear) {         // only the copies that
   }
   gl.disable(gl.CULL_FACE); if (Pg.u.uLeaf) gl.uniform1f(Pg.u.uLeaf, 0);
 }
-const outs = []; async function loadOuts() {      // the view outside the windows without the room in front of it, from three points along the house
-  for (const q of SC.outdoors || []) try { const S = { id: q.id, e: W(q.eye[0], q.eye[1], q.eye[2]) }; S.tex = await cubeOf(q.id, SMALL ? 512 : 1024); outs.push(S); dirty = true; } catch (e) { }
+const outs = [], OUTS = (SC.outdoors || []).map(q => ({ id: q.id, e: W(q.eye[0], q.eye[1], q.eye[2]) })); let outsOn = false, outBusy = false;
+async function loadOuts() {                       // the view outside the windows without the room in front of it, from a few points along the house
+  if (DEV.outs < OUTS.length) { outsOn = true; return; }      // the lighter setting of a phone: only the nearest ones, see outStep
+  for (const S of OUTS) try { S.tex = await cubeOf(S.id, SMALL ? 512 : 1024, null, SMALL); outs.push(S); dirty = true; } catch (e) { }
+}
+function outStep() {                              // the lighter setting of a phone keeps only the views out of the windows nearest to where you are, or are going
+  if (!outsOn || outBusy) return; const z = (real.move && real.move.e1 ? real.move.e1 : anim ? anim.e1 : cam.eye)[2], want = OUTS.slice().sort((p, q) => Math.abs(p.e[2] - z) - Math.abs(q.e[2] - z)).slice(0, DEV.outs), S = want.find(S => !S.tex && !(S.later > performance.now()));
+  if (!S) { for (const S of outs.slice()) if (!want.includes(S)) { outs.splice(outs.indexOf(S), 1); gl.deleteTexture(S.tex); S.tex = null; dirty = true; } return; }
+  outBusy = true; cubeOf(S.id, SMALL ? 512 : 1024, null, SMALL).then(t => { S.tex = t; outs.push(S); dirty = true; }, () => { S.later = performance.now() + 6000; }).then(() => { outBusy = false; });
 }
 function walls(...names) {                        // parts of the room; their numbers count from 0 to 1 across the whole of it
   const h = hall; gl.vertexAttrib4f(8, h.sz[0], 0, 0, h.lo[0]); gl.vertexAttrib4f(9, 0, h.sz[1], 0, h.lo[1]); gl.vertexAttrib4f(10, 0, 0, h.sz[2], h.lo[2]); gl.bindVertexArray(h.vao);
@@ -1323,38 +1461,49 @@ function seen(S, one) {                           // what a place can see: the d
   do { const [f, u] = FACES[S.side], r = V.cross(f, u), vp = M.mul(P, M.lookAt(e, V.add(e, f), u)), k = 0.007, off = [V.mul(r, k), V.mul(r, -k), V.mul(u, k), V.mul(u, -k)]; gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_CUBE_MAP_POSITIVE_X + S.side, S.net, 0); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(PD.u.uVP, false, vp); solids(vp, PD, false, off); } while (++S.side < 6 && !one);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); if (S.side > 5) { S.depth = S.net; dirty = true; }
 }
-async function cubeOf(id, max) {                  // six pictures become one look-around picture
-  const names = ['px', 'nx', 'pz', 'nz', 'up', 'dn'], pics = await Promise.all(names.map(f => bitmap(id + '/' + f, max))), n = pics[0].width, T = gl.TEXTURE_CUBE_MAP;
+async function cubeOf(id, max, who, bare) {       // six pictures become one look-around picture. Phones and tablets fetch the six together, but unpack them one at a time. bare: without the smaller copies of itself (for what is only ever shown enlarged)
+  const names = ['px', 'nx', 'pz', 'nz', 'up', 'dn'], T = gl.TEXTURE_CUBE_MAP, got = await Promise.all(names.map(f => DEV.lite ? blobOf(id + '/' + f) : bitmap(id + '/' + f, max)));
   const slot = [gl.TEXTURE_CUBE_MAP_POSITIVE_X, gl.TEXTURE_CUBE_MAP_NEGATIVE_X, gl.TEXTURE_CUBE_MAP_NEGATIVE_Z, gl.TEXTURE_CUBE_MAP_POSITIVE_Z, gl.TEXTURE_CUBE_MAP_POSITIVE_Y, gl.TEXTURE_CUBE_MAP_NEGATIVE_Y];   // inside a cube texture left and right are swapped, so front and back change places (see one() above)
-  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.texStorage2D(T, 1 + Math.floor(Math.log2(n)), gl.RGBA8, n, n); smooth(T);
-  for (let i = 0; i < 6; i++) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texSubImage2D(slot[i], 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, pics[i]); if (pics[i].close) pics[i].close(); gl.activeTexture(gl.TEXTURE0); await nextFrame(); }
-  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.generateMipmap(T); gl.activeTexture(gl.TEXTURE0); await nextFrame(); return t;
+  let t = null, n = 0; const side = async i => {
+    if (who && who.dead) throw new Error('let go of'); const pic = DEV.lite ? await picOf(got[i], max) : got[i]; got[i] = null;
+    if (!t) { n = pic.width; t = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.texStorage2D(T, bare ? 1 : 1 + Math.floor(Math.log2(n)), gl.RGBA8, n, n); smooth(T); if (bare) gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR); }
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texSubImage2D(slot[i], 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, pic); freePic(pic); gl.activeTexture(gl.TEXTURE0); await nextFrame();
+  };
+  try { for (let i = 0; i < 6; i++) await inTurn(() => side(i), who); } catch (e) { if (t) gl.deleteTexture(t); got.forEach(freePic); throw e; }
+  if (!bare) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(T, t); gl.generateMipmap(T); gl.activeTexture(gl.TEXTURE0); } await nextFrame(); return t;
 }
 const sets = new Map();                           // places whose pictures are in memory
-function loadSpot(id) {
-  let S = sets.get(id); if (S) return S.ready;
-  S = { id, tex: null, depth: null, net: null, side: 0, out: false, fade: 0, crisp: new Map(), show: null, k: 0 }; sets.set(id, S);
+function loadSpot(id, first) {                    // first: somebody is waiting for this place
+  let S = sets.get(id); if (S) { if (first) S.first = true; return S.ready; }
+  if (DEV.lite) tidy(1);                            // phones and tablets make room first: they never hold one place more than they keep
+  S = { id, tex: null, depth: null, net: null, side: 0, out: false, fade: 0, crisp: new Map(), show: null, k: 0, first: !!first }; sets.set(id, S);
   S.ready = (async () => {
-    S.tex = await cubeOf(id, SIDE_MAX); dirty = true; return S;
+    const t = await cubeOf(id, SIDE_MAX, S); if (S.dead) { gl.deleteTexture(t); throw new Error('let go of'); } S.tex = t; dirty = true; return S;
   })();
-  S.ready.catch(e => { sets.delete(id); if (/404$|undefined/.test(e.message)) SPOT[id].gone = 9; else SPOT[id].later = performance.now() + 4000; });
+  S.ready.catch(e => { if (sets.get(id) === S) sets.delete(id); if (S.dead) return; if (/404$|undefined/.test(e.message)) SPOT[id].gone = 9; else SPOT[id].later = performance.now() + 4000; });
   return S.ready;
 }
 const away = (p, s) => V.len(V.sub(p, s.w)) * (blocked(p, s.w, 0) ? 3.5 : 1);      // how far a place is; one behind a solid wall counts as much farther
 function clear(u0, y0, u1, y1) {                  // nothing solid in between, seen from above
   const L = Math.hypot(u1 - u0, y1 - y0) || 1e-6, a = (u1 - u0) / L, b = (y1 - y0) / L; let t = 0; for (let i = 0; i < 90 && t < L; i++) { const g = gap(u0 + a * t, y0 + b * t); if (g < 0.02) return false; t += Math.max(g * 0.95, 0.03); } return true;
 }
-function drop(S) { gl.deleteTexture(S.tex); if (S.net) gl.deleteTexture(S.net); for (const c of S.crisp.values()) if (c.tex) gl.deleteTexture(c.tex); sets.delete(S.id); }
-function tidy() {                                 // lets go of the places that matter least from here; one that is still in the picture fades out first
+function drop(S) { S.dead = true; if (S.tex) gl.deleteTexture(S.tex); if (S.net) gl.deleteTexture(S.net); for (const c of S.crisp.values()) if (c.tex) gl.deleteTexture(c.tex); S.crisp.clear(); if (sets.get(S.id) === S) sets.delete(S.id); }
+function letGo(all) {                             // phones and tablets: places that are not in the picture give their photos back while the page is in the background; all of them do (all) while the simple drawing is shown
+  if (!DEV.lite) return; if (all) { for (const S of [...sets.values()]) drop(S); real.A = null; real.src = []; return; }
+  const m = real.move, keep = new Set([real.at, real.A && real.A.id, ...real.src.map(q => q[0].id), ...(m ? [m.id, m.A && m.A.id, ...(m.src || []).map(q => q[0].id)] : [])]);
+  for (const S of [...sets.values()]) if (S.tex && !keep.has(S.id)) drop(S);
+}
+function tidy(room) {                             // lets go of the places that matter least from here; one that is still in the picture fades out first. room: make room for so many more (phones and tablets, before they fetch a place)
   const m = real.move, keep = new Set([real.still < 0.3 ? null : real.at, real.A && real.A.id, ...(m ? [m.id, m.A && m.A.id, ...(m.src || []).map(q => q[0].id)] : [])]), used = new Set(real.src.map(q => q[0].id)), rank = S => SPOT[S.id].rank || 0;
   for (const S of [...sets.values()]) if (S.out && !(S.fade > 0 && used.has(S.id)) && !keep.has(S.id)) drop(S);
-  const L = [...sets.values()].filter(S => S.tex && !S.out), over = L.length - KEEP; if (over > 0) for (const S of L.filter(S => !keep.has(S.id)).sort((p, q) => rank(p) - rank(q)).slice(0, over)) if (used.has(S.id)) S.out = true; else drop(S);
+  if (DEV.lite) for (const S of sets.values()) if (S.crisp.size && !keep.has(S.id) && !used.has(S.id)) { for (const c of S.crisp.values()) if (c.tex) gl.deleteTexture(c.tex); S.crisp.clear(); S.show = null; S.k = 0; }      // phones and tablets: only the places in the picture keep their crisp picture
+  const L = [...sets.values()].filter(S => S.tex && !S.out), over = L.length - KEEP + (room || 0); if (over > 0) for (const S of L.filter(S => !keep.has(S.id)).sort((p, q) => rank(p) - rank(q)).slice(0, over)) if (used.has(S.id)) S.out = true; else drop(S);
 }
 let fetching = 0, ranked = 0;
 function feed(dt) {                               // fetches the pictures of the places around you, the nearest ones ahead of you first
   if (hall) for (const S of sets.values()) if (S.tex && !S.depth) { seen(S, true); if (!S.depth) dirty = true; break; }
   if (real.alpha < 1) return; const walking = real.still < 0.3; ranked += dt;
-  if (ranked > 0.2) { ranked = 0; const p = [cam.eye[0] + real.run[0] * 0.7 + real.push[0], cam.eye[1], cam.eye[2] + real.run[1] * 0.7 + real.push[1]], f = V.norm(V.sub(cam.tgt, cam.eye)); for (const s of STOPS) { const o = V.sub(s.w, p), d = Math.max(0.3, V.len(o)); s.rank = d > 8 ? 0 : (1.35 + V.dot(o, f) / d) * (clear(p[0], p[2], s.w[0], s.w[2]) ? 1 : 0.12) / (d * d); } }
+  if (ranked > 0.2) { ranked = 0; outStep(); const p = [cam.eye[0] + real.run[0] * 0.7 + real.push[0], cam.eye[1], cam.eye[2] + real.run[1] * 0.7 + real.push[1]], f = V.norm(V.sub(cam.tgt, cam.eye)); for (const s of STOPS) { const o = V.sub(s.w, p), d = Math.max(0.3, V.len(o)); s.rank = d > 8 ? 0 : (1.35 + V.dot(o, f) / d) * (clear(p[0], p[2], s.w[0], s.w[2]) ? 1 : 0.12) / (d * d); } }
   const now = performance.now(), L = STOPS.filter(s => !(s.gone > 1) && !(s.later > now) && s.rank > 0).sort((a, b) => b.rank - a.rank), have = [...sets.values()].filter(S => S.tex && !S.out && S !== real.A), low = have.length >= KEEP - 1 ? Math.min(...have.map(S => SPOT[S.id].rank || 0)) : 0;
   tidy(); for (const s of L.slice(0, KEEP - 1)) { const S = sets.get(s.id); if (S) { S.out = false; continue; } if (fetching >= (walking ? 2 : 1)) break; if (s.rank < low * 1.25) continue; fetching++; loadSpot(s.id).catch(() => {}).then(() => { fetching--; tidy(); }); }
 }
@@ -1363,12 +1512,13 @@ function aimOf(v) {                               // where a view looks in this 
   if (v.slook && cv.clientWidth - (window.innerWidth < 720 ? 0 : 273) < 1.2 * cv.clientHeight) return v.slook; return v.look;
 }
 function loadCrisp(S, vi) {
-  if (S.crisp.has(vi)) return; const C = { tex: null }; S.crisp.set(vi, C);
-  bitmap(S.id + '/view' + String(vi).padStart(2, '0'), 4096).then(pic => {
+  if (S.crisp.has(vi)) return; const C = { tex: null }, live = () => sets.get(S.id) === S && S.crisp.get(vi) === C; S.crisp.set(vi, C);
+  blobOf(S.id + '/view' + String(vi).padStart(2, '0')).then(b => inTurn(async () => {
+    if (!live()) return; const pic = await picOf(b, DEV.crisp); if (!live()) { freePic(pic); return; }      // the place was let go of in the meantime
     const w = pic.width, h = pic.height, T = gl.TEXTURE_2D, t = gl.createTexture(), v = VIEWS[vi], f = V.norm(V.sub(W(v.look[0], v.look[1], v.look[2]), SPOT[S.id].w)), r = V.norm(V.cross(f, [0, 1, 0])), u = V.cross(r, f), ty = Math.tan(cam.fov / 2);
-    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, 1 + Math.floor(Math.log2(Math.max(w, h))), gl.RGBA8, w, h); gl.texSubImage2D(T, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pic); gl.generateMipmap(T); smooth(T); gl.activeTexture(gl.TEXTURE0); if (pic.close) pic.close();
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, 1 + Math.floor(Math.log2(Math.max(w, h))), gl.RGBA8, w, h); gl.texSubImage2D(T, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pic); gl.generateMipmap(T); smooth(T); gl.activeTexture(gl.TEXTURE0); freePic(pic);
     Object.assign(C, { tex: t, M: new Float32Array([...r, ...u, ...f]), f, q: [ty * w / h, ty] }); dirty = true;
-  }).catch(() => {});                             // no crisp picture: the six sides still show everything
+  })).catch(() => {});                            // no crisp picture: the six sides still show everything
 }
 function crispStep(S, dt) {                       // the crisp picture nearest to where you look comes up softly; another one takes over when you turn to it
   if (!S || !S.tex) return; const d = V.norm(V.sub(cam.tgt, cam.eye)); let best = null, bd = 0.72;
@@ -1377,6 +1527,7 @@ function crispStep(S, dt) {                       // the crisp picture nearest t
   const C = best !== null ? S.crisp.get(best) : null, want = C && C.tex ? C : S.show;
   if (S.show !== want) { if (S.show && S.k > 0) { S.k = Math.max(0, S.k - dt / 0.2); dirty = true; } else { S.show = want; S.k = 0; dirty = true; } }
   else if (S.show && S.k < 1) { S.k = Math.min(1, S.k + dt / 0.35); dirty = true; }
+  if (DEV.lite && S.show && S.k >= 1 && S.crisp.size > 1) for (const [vi, C] of [...S.crisp]) if (C.tex && C !== S.show && vi !== best) { gl.deleteTexture(C.tex); S.crisp.delete(vi); }      // phones and tablets keep the one crisp picture of a place that shows
 }
 
 // ---- walking: scroll, pinch, two fingers and the arrow keys take you anywhere; walls, pillars and tall cupboards stop you
@@ -1467,7 +1618,7 @@ function blend() {                                 // the picture of this moment
 async function go(id, aim, vi) {
   if (real.at !== id) closeCard();
   const s = SPOT[id], job = ++real.job, slow = setTimeout(() => { if (job === real.job) note('Loading the real look…'); }, 250); let S;
-  try { if (!bare(s)) S = await loadSpot(id); } catch (e) { S = null; }
+  try { if (!bare(s)) S = await loadSpot(id, true); } catch (e) { S = null; }
   if (!S) { wake(); await loadRoom(); if (!hall) { clearTimeout(slow); if (job === real.job) { note(''); real.want = 0; real.after = null; if (aim) flyTo(s, V.norm(V.sub(W(aim[0], aim[1], aim[2]), s.w))); realState(); } return; } }      // without its photos the room itself still shows
   wake(); clearTimeout(slow); if (job !== real.job) return; note(''); if (real.move) { if (real.move.kind === 'glide') real.move = null; else finishMove(); } real.after = null; real.spin = null; real.push = [0, 0]; real.run = [0, 0]; if (hall) for (const q of [S, real.A]) if (q && q.tex && !q.depth) seen(q);
   const e0 = cam.eye.slice(), inside = showing() && (real.A || hall) && real.alpha > 0.6, here = inside && onSpot(e0, s), near = inside && !here && V.len(V.sub(e0, s.w)) < 9 && !blocked(e0, s.w, 0) && !glassBetween(e0, s.w);
@@ -1495,16 +1646,17 @@ function visit(i) {                               // a button of the menu
 }
 async function setReal(on) {
   if (!real.ok || real.on === on) return; real.on = on; [...lookTog.children].forEach((b, j) => b.classList.toggle('off', (j === 0) !== on)); tip();
-  if (!on) { const was = showing(); leave(() => { if (was) cam.mode = 'walk'; dirty = true; }); return; }
+  if (!on) { const was = showing(); leave(() => { if (was) cam.mode = 'walk'; if (!real.on) letGo(true); dirty = true; }); letGo(true); return; }      // phones and tablets give the photos back before the simple drawing is made, not after
   wake(); const e = cam.eye, inside = cam.mode === 'walk' && !outdoorsOf(e); if (!inside && !(curView >= 0 && VIEWS[curView].stop)) { dirty = true; return; }      // from above the room is simply drawn in its true colours
   if (!inside) { const b = VIEWS[curView].stop; go(b, aimOf(VIEWS[SPOT[b].views[0]]), SPOT[b].views[0]); return; }
   const near = STOPS.filter(s => hall || !bare(s)).map(s => [away(e, s), s]).sort((a, b) => a[0] - b[0]), s = near[0][1]; if (gap(e[0], e[2]) < BODY || !hall) { go(s.id, null); return; }
   if (near.slice(0, 2).some(q => bare(q[1]))) { real.job++; real.A = null; real.src = []; real.at = s.id; real.want = 1; real.still = 0; realState(); dirty = true; return; }
-  const job = ++real.job; note('Loading the real look…'); try { const L = await Promise.all(near.slice(0, 2).map(q => loadSpot(q[1].id))); if (job !== real.job || !real.on) return; for (const S of L) if (!S.depth) seen(S); real.A = L[0]; real.at = s.id; note(''); real.want = 1; real.still = 0; realState(); dirty = true; } catch (err) { if (job === real.job) { note(''); go(s.id, null); } }      // the real look comes up right where you stand
+  const job = ++real.job; note('Loading the real look…'); try { const L = await Promise.all(near.slice(0, 2).map(q => loadSpot(q[1].id, true))); if (job !== real.job || !real.on) return; for (const S of L) if (!S.depth) seen(S); real.A = L[0]; real.at = s.id; note(''); real.want = 1; real.still = 0; realState(); dirty = true; } catch (err) { if (job === real.job) { note(''); go(s.id, null); } }      // the real look comes up right where you stand
 }
 const wakeAbove = () => { if (!real.at && real.arriving === undefined && !real.job) wake(); };      // the page was opened with a view from above
 function lookStep(dt) {                           // called for every frame
   if (!real.ok) return;
+  { const n = window.__frames || 0; if (n === drawn && dt > 0.004 && dt < 0.1 && !document.hidden) { beats.push(dt); if (beats.length > 24) beats.shift(); if (beats.length > 7) beat = Math.max(1 / 60, beats.slice().sort((a, b) => a - b)[2]); } drawn = n; }      // see beat above
   if (real.on && !hall) wakeAbove(); { const q = evHere(cam.eye); if (real.ev === undefined || (real.A && onSpot(cam.eye, SPOT[real.A.id]) && real.alpha >= 1)) real.ev = q; else if (Math.abs(q - real.ev) > 0.002) { real.ev += (q - real.ev) * (1 - Math.exp(-dt / 0.35)); dirty = true; } }
   if (real.arriving === 'land') { if (!anim) { real.arriving = undefined; real.want = real.alpha = 1; real.A = null; real.src = []; real.still = 0.3; let b = null, q = 1e9; for (const s of STOPS) { const d = away(cam.eye, s); if (d < q) { q = d; b = s; } } real.at = b.id; realState(); settle(); if (real.landed !== undefined) mark(real.landed); real.landed = undefined; } }
   else if (real.arriving !== undefined && !anim && real.on && real.A && real.A.tex && real.at) { real.want = 1; const vi = real.arriving; real.arriving = undefined; arrived(vi < 0 ? undefined : vi); if (!real.begun) real.alpha = 1; realState(); }      // the very first photo is simply there
@@ -1519,7 +1671,7 @@ function lookStep(dt) {                           // called for every frame
   if (real.alpha > 0 && real.at) {
     real.src = weigh(cam.eye, dt); if (real.src.some(q => q[0].fade < 1 || q[0].out)) dirty = true; if (real.src.length && !real.move && !(real.A && onSpot(cam.eye, SPOT[real.A.id]))) real.A = real.src[0][0];
     feed(dt); if (real.A) crispStep(real.A, dt);
-    const busy = real.still < 0.2 || !!(real.move && real.move.kind === 'glide') || !!((drag || real.spin) && !(real.A && onSpot(cam.eye, SPOT[real.A.id]))); if (busy && dt < 0.15 && !document.hidden) { real.slow += ((dt > 0.03 ? 1 : dt < 0.02 ? -0.5 : 0) - real.slow * 0.02); if (real.slow > 9 && real.res > 0.5) { real.res = Math.max(0.5, real.res - 0.17); real.slow = 0; } } if (busy !== !!real.busy) { real.busy = busy; dirty = true; }
+    const busy = real.still < 0.2 || !!(real.move && real.move.kind === 'glide') || !!((drag || real.spin) && !(real.A && onSpot(cam.eye, SPOT[real.A.id]))); if (busy && dt < 0.15 && !document.hidden) { real.slow += ((dt > Math.max(0.03, beat * 1.8) ? 1 : dt < Math.max(0.02, beat * 1.2) ? -0.5 : 0) - real.slow * 0.02); if (real.slow > 9 && real.res > 0.5) { real.res = Math.max(0.5, real.res - 0.17); real.slow = 0; } } if (busy !== !!real.busy) { real.busy = busy; dirty = true; }
   }
 }
 const dragK = () => 2.1 * 2 * Math.tan(cam.fov / 2) / Math.max(320, cv.clientHeight);     // turn per point of finger travel
@@ -1584,7 +1736,7 @@ if (real.ok) { for (const [name, on] of [['Real look', true], ['Simple drawing',
 
 // ------------------------------------------------------------------ render
 function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2) * (real.busy ? real.res : 1); const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  const dpr = Math.min(window.devicePixelRatio || 1, DEV.dpr) * (real.busy ? real.res : 1); const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; dirty = true; }
 }
 window.addEventListener('resize', () => { dirty = true; });
@@ -1597,7 +1749,7 @@ function frame(now) {
     cam.eye = V.lerp(anim.e0, anim.e1, s); cam.tgt = V.lerp(anim.t0, anim.t1, s); cam.mode = anim.mode; cam.shift = anim.s0 + (anim.s1 - anim.s0) * s; dirty = true;
     if (anim.t >= 1) anim = null;
   }
-  lookStep(dt);
+  if (!glGone) lookStep(dt);
   if (keys.size && !showing() && real.arriving === undefined) {
     const [fwd, right] = floorDirs(); const sp = (cam.mode === 'walk' ? 2.2 : 6) * dt;
     let mv = [0, 0, 0];
@@ -1607,13 +1759,14 @@ function frame(now) {
     if (keys.has('d') || keys.has('arrowright')) mv = V.add(mv, V.mul(right, sp));
     cam.eye = V.add(cam.eye, mv); cam.tgt = V.add(cam.tgt, mv); dirty = true;
   }
-  if (dirty) { draw(); dirty = false; }
+  if (dirty && !glGone) { draw(); dirty = false; }
   if (!window.__stop) requestAnimationFrame(frame);
 }
 function drawMesh(m, alphaMul) {
   gl.uniform1f(P.u.uAlphaMul, alphaMul); gl.uniform3fv(P.u.uTint, m.g === 'duct' ? ductTint : m.tint || [1, 1, 1]); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
 }
 function draw() {
+  if (glGone) return; if (!real.on && plainOn < 2) { if (!plainOn) plainBuild().catch(e => { console.warn('The simple drawing could not be made:', e.message); }); return; }      // the last picture stays until the drawing is there
   if (real.on && !canLook()) return;               // the cover, or the last picture, stays until the true one is there: the plain drawing never flashes up
   const w = cv.width, h = cv.height; gl.viewport(0, 0, w, h);
   gl.clearColor(0.925, 0.929, 0.937, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1621,7 +1774,9 @@ function draw() {
   const near = cam.mode === 'walk' ? 0.05 : Math.max(0.2, Math.min(1.5, 0.04 * V.len(V.sub(cam.eye, cam.tgt)))), fv = cam.mode === 'walk' && w < h ? cam.fov * Math.min(1.55, 1 + 0.75 * (1 - w / h)) : cam.fov;
   const proj = M.persp(fv, w / h, near, 220); proj[8] = cam.shift * menuShare(); const VP = M.mul(proj, viewMat()); VPm = VP;
   const done = () => { drawPicked(VP); placeLabels(VP, cv.clientWidth, cv.clientHeight); placeDots(VP, cv.clientWidth, cv.clientHeight); window.__frames = (window.__frames || 0) + 1; const ld = document.getElementById('loading'); if (ld && !(real.on && !real.begun)) { ld.id = 'loaded'; ld.style.opacity = 0; setTimeout(() => ld.remove(), 700); } };
-  if (canLook()) { drawLook(VP, proj); done(); return; }
+  if (canLook()) { drawLook(VP, proj); done(); if (DEV.lite && plainOn === 2 && !plainTimer) plainTimer = setTimeout(plainFree, 60); return; }
+  if (plainTimer) { clearTimeout(plainTimer); plainTimer = 0; }
+  if (DEV.lite) try { signStep(); } catch (e) { }
   gl.useProgram(P.p);
   gl.uniformMatrix4fv(P.u.uVP, false, VP); gl.uniformMatrix4fv(P.u.uLVP, false, LVP);
   gl.uniform3fv(P.u.uEye, cam.eye); gl.uniform3fv(P.u.uL, Ldir); gl.uniform1f(P.u.uSM, SM); gl.uniform1f(P.u.uExpo, META.expo || 1.0);
@@ -1675,9 +1830,24 @@ window.__setCats = o => { Object.assign(catState, o); dirty = true; draw(); };
 window.__cam = (e, t) => { anim = null; cam.eye = W(...e); cam.tgt = W(...t); cam.mode = e[2] < 2.4 ? 'walk' : 'orbit'; topMode = false; draw(); };
 window.__ceil = m => { ceilMode = m; dirty = true; draw(); };
 if (real.on) document.getElementById('hint').textContent = TOUCH ? 'Drag to look around · Two fingers to walk · Tap a ring to go there' : 'Drag to look around · Scroll or arrow keys to walk · Tap a ring to go there';
-if (real.on && startV.stop) { cam.eye = SPOT[startV.stop].w.slice(); go(startV.stop, aimOf(startV), vi); }
+const PZ = (p => p && Array.isArray(p.e) && Array.isArray(p.t) && p.e.length === 3 && p.t.length === 3 && [...p.e, ...p.t].every(Number.isFinite) ? p : null)(DEV.pose);      // the page was closed in the background a short while ago, or lost its drawing surface: the visitor comes back to where they were
+if (PZ && real.on && PZ.at && SPOT[PZ.at]) { const s = SPOT[PZ.at], a = V.add(s.w, V.mul(V.norm(V.sub(PZ.t, PZ.e)), 3)); cam.eye = s.w.slice(); go(PZ.at, [a[0], a[2], a[1]]); }
+else if (PZ && (!real.on || PZ.m !== 'walk')) { const v = PZ.v >= 0 && PZ.v < VIEWS.length && !(real.on && VIEWS[PZ.v].stop) ? PZ.v : -1; cam.eye = PZ.e.slice(); cam.tgt = PZ.t.slice(); cam.mode = PZ.m === 'walk' ? 'walk' : 'orbit'; cam.shift = cam.mode === 'orbit' ? 1 : 0; topMode = !!PZ.top; mark(v); if (v < 0) capEl.textContent = ''; dirty = true; }
+else if (real.on && startV.stop) { cam.eye = SPOT[startV.stop].w.slice(); go(startV.stop, aimOf(startV), vi); }
 Object.assign(window, { __real: real, __go: go, __visit: visit, __setReal: setReal, __camNow: cam, __sets: sets, __place: (u, y, z, yaw, pit) => { real.move = null; real.push = [0, 0]; real.run = [0, 0]; cam.eye = W(u, y, z); cam.tgt = V.add(cam.eye, V.mul(dirOf(yaw * Math.PI / 180, (pit || 0) * Math.PI / 180), 3)); real.still = 0; dirty = true; } });
-cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
+// ---- a note of how it goes (see DEV at the top), and coming back when the drawing surface was taken away
+const poseNow = () => ({ e: Array.from(cam.eye), t: Array.from(cam.tgt), m: cam.mode, top: topMode ? 1 : 0, at: real.on && real.want > 0 ? real.at : null, v: curView, on: real.on, h: location.hash, w: Date.now() });
+{ let shown = 0, looked = 0; setInterval(() => { if (document.hidden || glGone || !window.__frames) return; shown++; if (shown === 8) DEV.say('fine'); else if (shown % 5 === 0) DEV.beat(); if (real.on && real.alpha >= 1 && ++looked === 20) DEV.ease(); }, 1000); }
+const cover = (t, bar) => { let d = document.getElementById('loading'); if (!d) { d = document.createElement('div'); d.id = 'loading'; document.body.appendChild(d); } d.style.opacity = 1; d.textContent = ''; d.appendChild(document.createElement('span')).textContent = t; if (bar) d.appendChild(document.createElement('i')); };
+function comeBack() {                    // the surface is there again, or does not come by itself: the page opens anew at the same place. Lost three times in a row right after the start: no more tries
+  if (glGone !== 1 || document.hidden) return; glGone = 2; if (DEV.cur.s === 'early' && DEV.q >= 2) { cover('The 3D view stopped here. Reload the page.'); return; } location.reload();
+}
+cv.addEventListener('webglcontextlost', e => { e.preventDefault(); if (glGone) return; glGone = 1; DEV.say(document.hidden ? 'lost' : DEV.cur.f ? 'seen' : 'early', poseNow()); if (!document.hidden) { cover('Loading the room…', true); setTimeout(comeBack, 4000); } });
+cv.addEventListener('webglcontextrestored', comeBack);
+document.addEventListener('visibilitychange', () => { if (glGone) { if (!document.hidden) { cover('Loading the room…', true); setTimeout(comeBack, 1200); } return; } DEV.say(document.hidden ? 'away' : DEV.cur.f ? 'fine' : 'start', document.hidden ? poseNow() : null); if (document.hidden) letGo(); });
+window.addEventListener('pagehide', () => { if (!glGone) DEV.say('left', null); }); window.addEventListener('pageshow', e => { if (e.persisted && !glGone) DEV.say(DEV.cur.f ? 'fine' : 'start', null); });
+if (DEV.lite) document.addEventListener('gesturestart', e => e.preventDefault());      // a pinch that starts beside the picture would blow up the whole page, with no way back
+window.__lite = { dev: DEV, plain: () => plainOn, waiting: () => line.length, outs: () => outs.length, beat: () => beat };
 setTimeout(() => { document.getElementById('hint').style.display = 'none'; }, 9000);
 requestAnimationFrame(frame);
 })();
