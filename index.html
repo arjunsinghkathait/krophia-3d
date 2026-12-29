@@ -1115,7 +1115,7 @@ void main(){ vec3 d=uR*vec3(vN,1.0); const float r=${DEP}14.0${DEQ};      // wha
   frag=vec4(mix(o,one(uA,uIA,uMA,uQA,d,0.0),s*uOut.w),uAlpha); }`);
 const ROOM = `#version 300 es
 precision highp float; precision highp sampler2D; layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUV; layout(location=8) in vec4 aR0; layout(location=9) in vec4 aR1; layout(location=10) in vec4 aR2; layout(location=11) in float aBase; layout(location=12) in vec2 aG; uniform mat4 uVP; uniform highp sampler2D uPts; uniform float uKind; out vec3 vPos; out vec2 vUV; out vec3 vCol; flat out vec2 vG; out vec2 vD; invariant gl_Position;
-void main(){ vec4 q=vec4(aPos,1.0); vPos=vec3(dot(aR0,q),dot(aR1,q),dot(aR2,q)); vUV=aUV; vG=aG; int co=(int(aG.x+0.5)>>4)&3; vD=vec2(co==1||co==2 ? 1.0 : 0.0, co>=2 ? 0.0 : 1.0); vCol=vec3(0.0); if(uKind<0.5){ int i=int(aBase+0.5)+gl_VertexID; vCol=texelFetch(uPts,ivec2(i&2047,i>>11),0).rgb; } gl_Position=uVP*vec4(vPos,1.0); }`;      // uKind 0: loose things, 1: the room, 3: a cut through a wall, 4: black wire mesh, 5: clear glass
+void main(){ vec4 q=vec4(aPos,1.0); vPos=vec3(dot(aR0,q),dot(aR1,q),dot(aR2,q)); vUV=aUV; vG=aG; int co=(int(aG.x+0.5)>>4)&3; vD=vec2(co==1||co==2 ? 1.0 : 0.0, co>=2 ? 0.0 : 1.0); vCol=vec3(0.0); if(uKind<0.5){ int i=int(aBase+0.5)+gl_VertexID; vCol=texelFetch(uPts,ivec2(i&2047,i>>11),0).rgb; } gl_Position=uVP*vec4(vPos,1.0); }`;      // uKind 0: loose things, 1: the room, 3: a cut through a wall, 4: black wire mesh, 5: clear glass, 6: a milky band on it
 const PG = drawer(ROOM, ONE + LIT + `uniform sampler2D uS; uniform samplerCube uA, uB; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform samplerCubeShadow uDA, uDB; uniform vec2 uW, uG; uniform float uAlpha, uT, uGain, uKind, uLeaf, uPhoto, uFine; in vec3 vPos; in vec2 vUV; in vec3 vCol; flat in vec2 vG; in vec2 vD; uniform vec3 uEA, uEB, uEye; uniform mediump sampler2DArray uGr, uBig, uFew; uniform float uLB[12];
 float sees(samplerCubeShadow c, vec3 d, vec3 n){ float f=uLeaf>0.0 ? 1.0 : smoothstep(0.0,0.06,-dot(n,d)/length(d)); if(f<=0.0) return 0.0;      // does the place look at this side of it, not at the back? (a leaf counts from both sides)
   vec3 a=abs(d); float m=max(a.x,max(a.y,a.z)), g=max(abs(dot(n,d))/length(d),0.05), z=max(m-0.015-uLeaf-uT*4.0*m/g,0.13), r=${DEP}z${DEQ};
@@ -1127,6 +1127,19 @@ vec3 grain(vec3 c, vec3 n, int k, int ax){      // the finest detail: 1 light wo
   return times(c,vec3(exp2((texture(uGr,vec3(p,float(k-1))).r-0.5)*2.0*uFine))); }
 vec3 pic(vec3 c, mediump sampler2DArray t, float ly, float lod){      // paintings, screens, signs: what the sharp picture shows finer than the light sheet
   vec2 N=vec2(textureSize(t,0).xy), a=dFdx(vD)*N, b=dFdy(vD)*N; vec3 r=(texture(t,vec3(vD,ly)).rgb+0.03)/(textureLod(t,vec3(vD,ly),max(0.5*log2(max(max(dot(a,a),dot(b,b)),1e-9)),lod)).rgb+0.03); return times(c,mix(vec3(1.0),r*r,uFine)); }
+uint turn(uint x, int k){ return (x<<k)|(x>>(32-k)); }
+float dice(vec3 p){ uvec3 k=floatBitsToUint(p); uint a=0xdeadbeefu+25u+k.x, b=0xdeadbeefu+25u+k.y, c=0xdeadbeefu+25u+k.z; c^=b; c-=turn(b,14); a^=c; a-=turn(c,11); b^=a; b-=turn(a,25); c^=b; c-=turn(b,16); a^=c; a-=turn(c,4); b^=a; b-=turn(a,14); c^=b; c-=turn(b,24); return float(c)/4294967295.0; }      // the same dice the pictures were drawn with, so every board ends where it ends there
+vec3 crisp(vec3 own, int k, int ax, vec3 n, vec3 X, vec3 Y){      // joints between bricks, wall tiles, boards and floor tiles, drawn sharp from near by: the light sheet only knows them as soft lines
+  float px=max(length(X),length(Y)), near=(1.0-smoothstep(0.0016,0.0045,px))*uFine; if(near<=0.0) return own; vec3 A, B, j; vec2 p, s; float w;
+  if(k==9){ A=vec3(1.0,0.0,-1.0); B=vec3(0.0,1.0,0.0); s=vec2(0.235,0.080); p=vec2(vPos.x-vPos.z,vPos.y); if(mod(floor(p.y/s.y),2.0)<0.5) p.x+=0.5*s.x; w=0.0048; j=vec3(1.75,4.2,5.0); }
+  else if(k==10){ vec3 q=normalize(vec3(n.z,0.0,-n.x)); A=q; B=vec3(0.0,1.0,0.0); s=vec2(0.10); p=vec2(vPos.x*n.z-vPos.z*n.x+60.0,vPos.y+1.0); w=0.0014; j=vec3(0.63,1.3,1.8); }
+  else if(abs(n.y)<0.9) return own;
+  else if(k==11){ s=vec2(0.2,1.8); if(ax==2){ A=vec3(1.0,0.0,0.0); B=vec3(0.0,0.0,-1.0); p=vec2(vPos.x+0.83*vPos.y,-vPos.z); } else { A=vec3(0.0,0.0,-1.0); B=vec3(1.0,0.0,0.0); p=vec2(-vPos.z+0.83*vPos.y,vPos.x); } p.y+=dice(vec3(floor(p.x/s.x),3.7,1.3))*s.y; w=0.0009; j=vec3(0.25); }
+  else { A=vec3(1.0,0.0,0.0); B=vec3(0.0,0.0,-1.0); s=vec2(0.6); p=vec2(vPos.x+0.17,-vPos.z+0.09); w=0.0014; j=vec3(0.36); }
+  p=mod(p,s); vec2 d=min(p,s-p), g=clamp(p,vec2(w+0.0095),s-w-0.0095)-p; float e=min(d.x,d.y), f=px*0.6+0.0003;
+  if(k==9) A*=0.5;      // along the wall this pattern counts across plus along: on a wall that runs along the room only one of them changes
+  if(dot(g,g)>0.0){ float a=dot(X,A), b=dot(Y,A), c=dot(X,B), h=dot(Y,B); if(k==9){ a=X.x-X.z; b=Y.x-Y.z; } float t=a*h-b*c; if(abs(t)>1e-14){ vec2 u=dFdx(vUV), v=dFdy(vUV); vec2 q=vec2(g.x*h-g.y*b,g.y*a-g.x*c)/t; vec3 m=lit(textureGrad(uS,vUV+u*q.x+v*q.y,u,v).rgb,uGain); own=mix(own,m,near); } }
+  return mix(own,times(own,j),near*(1.0-smoothstep(w-f,w+f,e))); }
 float level(vec3 a, vec3 x, vec3 y, float n){ float d=dot(a,a); x-=a*(dot(a,x)/d); y-=a*(dot(a,y)/d); return max(0.0,0.5*log2(max(dot(x,x),dot(y,y))/d)+log2(n*0.5)); }      // how fine a picture is needed here
 vec3 soft(samplerCube c, vec3 a, vec3 T, vec3 B, float r, float l){ a.z=-a.z; T.z=-T.z; B.z=-B.z; return 0.25*(textureLod(c,a+(T+B)*r,l).rgb+textureLod(c,a+(T-B)*r,l).rgb+textureLod(c,a-(T+B)*r,l).rgb+textureLod(c,a-(T-B)*r,l).rgb); }
 void place(samplerCube c, sampler2D cr, mat3 M, vec4 Q, samplerCubeShadow dep, vec3 a, float w, float g, float reach, vec3 n, vec3 X, vec3 Y, vec3 own, inout vec4 F){
@@ -1134,12 +1147,12 @@ void place(samplerCube c, sampler2D cr, mat3 M, vec4 Q, samplerCubeShadow dep, v
   vec3 T=normalize(cross(n,abs(n.y)<0.9 ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0))), fine=lit(one(c,cr,M,Q,a,0.0),g), big=lit(soft(c,a,T,cross(n,T),wide*0.32,max(lb-1.0,l)),g); vec3 e=abs(big-own); float off=max(e.r,max(e.g,e.b))/(0.35+0.65*max(own.r,max(own.g,own.b)));
   float t=mix(3.0,0.13,smoothstep(0.0,0.11,k)); F+=vec4(fine,1.0)*(w*s*(1.0-smoothstep(reach*0.3,reach,k))*(1.0-smoothstep(t,2.0*t,off))); }      // close to its place the photo itself, with everything that shines; the farther you walk, the more exactly it has to match
 void main(){ vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y)); if(dot(n,v)>0.0) n=-n;
-  if(uKind>2.5){ float f=pow(1.0-abs(dot(n,normalize(v))),4.0); if(uKind<3.5) frag=vec4(vec3(0.105,0.108,0.115),uAlpha); else if(uKind<4.5) frag=vec4(lit(vec3(0.17,0.175,0.185),uGain),0.62*uAlpha); else frag=vec4(lit(vec3(0.62,0.66,0.66),uGain),(0.035+0.30*f)*uAlpha); return; }
+  if(uKind>2.5){ float f=pow(1.0-abs(dot(n,normalize(v))),4.0); if(uKind>5.5) frag=vec4(lit(vec3(0.86,0.885,0.88),uGain),0.40*uAlpha); else if(uKind<3.5) frag=vec4(vec3(0.105,0.108,0.115),uAlpha); else if(uKind<4.5) frag=vec4(lit(vec3(0.17,0.175,0.185),uGain),0.62*uAlpha); else frag=vec4(lit(vec3(0.62,0.66,0.66),uGain),(0.035+0.30*f)*uAlpha); return; }
   vec4 F=vec4(0.0); int kd=int(vG.x+0.5), ax=(kd>>4)&3; kd&=15;
-  vec3 own=uKind>0.5 ? texture(uS,vUV).rgb : vCol; if(kd==6) own=times(texture(uFew,vec3(vD,vG.y)).rgb,own*own*4.0); own=lit(own,uGain); float reach=kd>6 ? 0.09 : 0.26;      // ribbed glass looks different from every side: its photo only counts right at its place
+  vec3 own=uKind>0.5 ? texture(uS,vUV).rgb : vCol; if(kd==6) own=times(texture(uFew,vec3(vD,vG.y)).rgb,own*own*4.0); own=lit(own,uGain); if(kd>8){ own=crisp(own,kd,ax,n,X,Y); kd=kd==11 ? 1 : kd==9 ? 3 : 0; } float reach=kd>6 ? 0.09 : 0.26;      // ribbed glass looks different from every side: its photo only counts right at its place
   if(uW.x>0.0) place(uA,uIA,uMA,uQA,uDA,vPos-uEA,uW.x,uG.x,reach,n,X,Y,own,F);
   if(uW.y>0.0) place(uB,uIB,uMB,uQB,uDB,vPos-uEB,uW.y,uG.y,reach,n,X,Y,own,F);
-  vec3 c=own; if(kd>0 && kd<5) c=grain(c,n,kd,ax); else if(kd==5) c=pic(c,uBig,vG.y,uLB[int(vG.y+0.5)]); 
+  vec3 c=own; if(kd>0 && kd<5) c=grain(c,n,kd,ax); if(kd==4 && abs(n.y)>0.9){ float px=max(length(X),length(Y)); vec2 q=vPos.xz/0.0065, i=floor(q), o=fract(q)-0.5; float r=dice(vec3(i,2.0)); c=times(c,mix(vec3(1.0),vec3(1.75,1.55,1.22),(1.0-smoothstep(0.0012,0.0050,px))*step(0.90,r)*(1.0-smoothstep(0.20,0.46,length(o*vec2(1.0,0.7+r)))))); } else if(kd==5) c=pic(c,uBig,vG.y,uLB[int(vG.y+0.5)]); 
   else if(kd==8){ float t=dot(vPos,normalize(cross(n,vec3(0.0,1.0,0.0))+vec3(1e-5)))/0.025, w=1.0-smoothstep(0.25,0.7,fwidth(t)), e=dot(normalize(v),normalize(cross(n,vec3(0.0,1.0,0.0))+vec3(1e-5))); c=times(c,vec3(1.0+w*(0.20*cos(6.2832*t)+0.16*sin(6.2832*t)*e+0.07*cos(12.566*t)))); }      // the upright ribs of the glass, once you are near enough to see them
   if(F.a>0.0) c=mix(c,F.rgb/F.a,min(1.0,F.a)*uPhoto);
   frag=vec4(max(c,0.0),uAlpha); }`);
@@ -1249,7 +1262,7 @@ function walls(...names) {                        // parts of the room; their nu
 }
 function solids(VP, Pg, above, off) {             // everything that hides what stands behind it
   const kind = k => { if (Pg.u.uKind) gl.uniform1f(Pg.u.uKind, k); }; if (above) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); }
-  kind(1); walls('room'); if (!above || ceilMode === 'on') walls('high'); if (above) { kind(3); walls('cut'); gl.disable(gl.CULL_FACE); }
+  kind(1); walls('room'); if (!above) walls('out'); if (!above || ceilMode === 'on') walls('high'); if (above) { kind(3); walls('cut'); gl.disable(gl.CULL_FACE); }
   kind(0); drawThings(VP, Pg, above, off);
 }
 const SEE = SMALL ? 512 : 1024, SORTS = HP.get('chip') !== 'other' && (() => { const x = gl.getExtension('WEBGL_debug_renderer_info'); return /apple/i.test(String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); })();      // Apple's chips leave out hidden things by themselves; for the others the distances are drawn first
@@ -1484,7 +1497,7 @@ function drawRoom(src, eye, VP, R, al) {          // from anywhere: first the ou
   for (const [k, unit, a, b] of [['big', 12, PG.u.uBig, PG.u['uLB[0]']], ['few', 15, PG.u.uFew, PG.u['uLF[0]']]]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hall[k]); gl.uniform1i(a, unit); if (hall[k + 'L']) gl.uniform1fv(b, hall[k + 'L']); }
   gl.uniform2f(PG.u.uW, above || !A.id ? 0 : src[0][1] * al, above || !B.id ? 0 : src[1][1] * al); gl.uniform2f(PG.u.uG, A.id ? Math.pow(2, ev - evOf(A)) : 1, B.id ? Math.pow(2, ev - evOf(B)) : 1); gl.uniform1f(PG.u.uGain, Math.pow(2, ev - REF)); gl.uniform1f(PG.u.uPhoto, real.photo === undefined ? al : al * real.photo);
   gl.uniform1f(PG.u.uAlpha, 1); gl.uniformMatrix4fv(PG.u.uVP, false, VP); gl.uniform3fv(PG.u.uEye, eye); gl.uniform1f(PG.u.uT, 2 / SEE); solids(VP, PG, above); gl.depthFunc(gl.LESS);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(PG.u.uKind, 4); walls('mesh'); gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true); gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(PG.u.uKind, 4); walls('mesh'); gl.uniform1f(PG.u.uKind, 6); walls('frost'); gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true); gl.depthMask(true); gl.disable(gl.BLEND);
 }
 const canLook = () => real.on && real.ok && (!!hall || (real.alpha >= 1 && !!real.A));
 function drawLook(VP, proj) {
