@@ -66,7 +66,8 @@
   .ring span { position:absolute; left:0; bottom:20px; transform:translateX(-50%); white-space:nowrap; font-size:12px; font-weight:600; color:#fff; background:rgba(31,35,40,0.80); border-radius:12px; padding:3px 10px; opacity:0; transition:opacity 0.35s; pointer-events:none; }
   .ring:hover span, #dots.fresh .ring span { opacity:1; } .ring:focus-visible span { opacity:1; }
   @media (hover: none) { .ring span { opacity:0.92; } }
-  @media (max-width: 720px) {
+  @media (max-height: 480px) { header { right:auto !important; } header p { display:none; } }
+  @media (max-width: 720px), (max-height: 480px) {
     header { right:14px; padding:8px 10px; max-width:calc(100vw - 120px); } header h1 { font-size:15px; } header p { font-size:11.5px; }
     #panel { display:none; top:56px; width:min(260px, calc(100vw - 28px)); max-height:calc(100vh - 140px); max-height:calc(100dvh - 140px); }
     #panel.open { display:block; } #panelToggle { display:block; }
@@ -123,6 +124,7 @@ if (META.title) document.getElementById('ttl').textContent = META.title;
 // ------------------------------------------------------------------ the device, and how it went here before
 // Phones and tablets close a page that takes too much memory, and say nothing. So they get pictures no finer than their screens can show, unpacked one after the other.
 // And the page keeps a note of how it goes: was it closed while somebody was looking at it, the next try is lighter by itself, and the one after that is the simple drawing. (#lite=1 or 2 in the address asks for that outright, #lite=0 for the full one.)
+function NARROW() { return window.innerWidth < 720 || window.innerHeight < 480; }      // a phone, upright or sideways
 const DEV = (() => {
   const ua = navigator.userAgent || '', side = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height), ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);      // an iPad calls itself a Mac
   const ask = /[#&]lite=([012])/.exec(location.hash), phone = side < 600, lite = !!ask || phone || ios || /Android/.test(ua), KEY = 'krophia-3d', now = Date.now(), box = k => { try { return window[k]; } catch (e) { return null; } }, ses = box('sessionStorage'), loc = box('localStorage');
@@ -144,7 +146,7 @@ const DEV = (() => {
     say(s, p) { cur.s = s; cur.t = Date.now(); if (p !== undefined) cur.p = p || undefined; if (s === 'fine') cur.f = 1; if (ses) write(ses, cur); },      // start, fine (shown for some seconds), away (in the background), left (closed by the visitor), lost / early / seen (drawing surface taken away: unseen / right after the start / later)
     beat() { cur.t = Date.now(); if (ses) write(ses, cur); },                                                                                              // a sign of life every few seconds
     ease() { if (cur.lv > 1 && !ask) { cur.lv = 1; if (ses) write(ses, cur); if (loc) write(loc, { lv: 1, t: Date.now() }); } },                           // the real look ran after all
-    side: tier ? 1024 : phone ? 1280 : 4096, keep: !lite ? 4 : tier ? 2 : 3, outs: tier ? 3 : 99, crisp: tier ? Math.ceil(long * dpr * 1.7) : 4096,      // the real look: the side of a place's photos, how many places are kept, how many views out of the windows, how wide a crisp picture is (as high as the screen in the lighter setting). small: the smaller light sheet, paintings and views out of the windows
+    side: tier ? 1024 : phone ? 1280 : 4096, keep: !lite ? 4 : tier || !phone ? 2 : 3, outs: tier ? 3 : 99, crisp: tier ? Math.ceil(long * dpr * 1.7) : 4096,      // the real look: the side of a place's photos, how many places are kept, how many views out of the windows, how wide a crisp picture is (as high as the screen in the lighter setting). small: the smaller light sheet, paintings and views out of the windows
     cap: !lite ? 1e9 : small ? 1024 : 2048, sm: !lite ? 0 : tier ? 1024 : 2048, signs: tier ? 4e7 : phone ? 64e6 : 128e6 };                                                                                         // the simple drawing: its paintings and floor pictures, its shadows, and how much all its signs together may take
 })();
 const SHEET = DEV.lite ? { willReadFrequently: true } : undefined;      // phones and tablets paint the signs of the simple drawing on sheets in ordinary memory: that comes back the moment a sheet is let go of, graphics memory only seconds later
@@ -356,7 +358,7 @@ function addLeaves(G, pr) {                     // leaves inside an ellipsoid r 
 }
 function emit(pr) {
   const g = pr.g || 'main', al = pr.o === undefined ? 1 : pr.o, e = pr.e || 0, c = lin(pr.c), tr = al < 1;
-  const G = pr.tx ? null : geo(g, tr, pr.k === 'f' ? 'leaf' : pr.x ? 'box' : '');
+  const G = pr.tx && TXDEF[pr.tx] ? null : geo(g, tr, pr.k === 'f' ? 'leaf' : pr.x ? 'box' : '');
   const cast = (pr.s === undefined ? 1 : pr.s) && !tr && !['wN', 'wS', 'wE', 'wB', 'ceil', 'floor', 'out', 'svc', 'duct', 'lamp'].includes(g);
   const run = T => {
     if (pr.k === 'b') addBox(T, W(pr.a[0], pr.a[1], pr.a[2]), W(pr.b[0], pr.b[1], pr.b[2]), c, e, al);
@@ -849,9 +851,9 @@ const cam = { eye: W(-7, 34, 16), tgt: W(4, 14, 0), mode: 'orbit', fov: 50 * Mat
 let anim = null, dirty = true, topMode = false;
 function setView(v, instant) {
   if (v.top) { const f = fitTop(v); v = Object.assign({}, v, { eye: f.eye, look: [f.look[0], f.look[1] + 0.001, 0] }); }
-  if (v.teye && window.innerWidth > 720 && cv.clientWidth < cv.clientHeight) v = Object.assign({}, v, { eye: v.teye, look: v.tlook });   // tall window with the menu open
+  if (v.teye && !NARROW() && cv.clientWidth < cv.clientHeight) v = Object.assign({}, v, { eye: v.teye, look: v.tlook });   // tall window with the menu open
   else if (v.peye && cv.clientWidth < cv.clientHeight) v = Object.assign({}, v, { eye: v.peye, look: v.plook });
-  else if (v.seye && cv.clientWidth - (window.innerWidth < 720 ? 0 : 273) < 1.2 * cv.clientHeight) v = Object.assign({}, v, { eye: v.seye, look: v.slook });   // squarish window: the menu covers the right side
+  else if (v.seye && cv.clientWidth - (NARROW() ? 0 : 273) < 1.2 * cv.clientHeight) v = Object.assign({}, v, { eye: v.seye, look: v.slook });   // squarish window: the menu covers the right side
   let e = W(v.eye[0], v.eye[1], v.eye[2]); let t = W(v.look[0], v.look[1], v.look[2]);
   topMode = !!v.top;
   const mode = v.mode || (v.eye[2] < 2.4 ? 'walk' : 'orbit');
@@ -875,7 +877,7 @@ function viewMat() {
   const up = lookingDown() ? topUp() : [0, 1, 0];
   return M.lookAt(cam.eye, cam.tgt, up);
 }
-function menuShare() { return window.innerWidth < 720 || document.body.classList.contains('noui') ? 0 : Math.min(0.4, 273 / Math.max(1, cv.clientWidth)); }      // how much of the window's width lies under the menu
+function menuShare() { return NARROW() || document.body.classList.contains('noui') ? 0 : Math.min(0.4, 273 / Math.max(1, cv.clientWidth)); }      // how much of the window's width lies under the menu
 function fitTop(v) {               // eye height that fits the whole floor (front glass to balcony) in the free part of the window
   const asp = cv.clientWidth / Math.max(1, cv.clientHeight), t = Math.tan(cam.fov / 2), free = asp * (1 - menuShare());
   const L = (META.yBalc || 32.5) + 1.5, Wd = 9.5;
@@ -998,7 +1000,7 @@ function pickAt(cx, cy) {
   picked = best; dirty = true;
   if (!best) { infoEl.style.display = 'none'; return; }
   infoEl.querySelector('.cat').textContent = CATNAME[best.c] || best.c; infoEl.querySelector('b').textContent = best.n; infoEl.querySelector('.t').textContent = best.t || '';
-  if (window.innerWidth < 720) panel.classList.remove('open');
+  if (NARROW()) panel.classList.remove('open');
   infoEl.style.display = 'block';
 }
 const lineVAO = gl.createVertexArray(), lineBuf = gl.createBuffer();
@@ -1130,7 +1132,7 @@ const VIEWS = (SC.views && SC.views.length) ? SC.views : [];
 let curView = -1;
 VIEWS.forEach((v, i) => {
   const b = document.createElement('button'); b.textContent = v.name;
-  b.onclick = () => { visit(i); if (window.innerWidth < 720) panel.classList.remove('open'); };
+  b.onclick = () => { visit(i); if (NARROW()) panel.classList.remove('open'); };
   b.style.order = v.after === undefined ? i * 10 : v.after * 10 + 5; viewsEl.appendChild(b);
 });
 function mark(i) { [...viewsEl.children].forEach((x, j) => x.classList.toggle('on', j === i)); if (i >= 0) { curView = i; capEl.textContent = VIEWS[i].cap || ''; } }
@@ -1175,7 +1177,7 @@ void main(){ vec3 d=uR*vec3(vN,1.0); const float r=${DEP}14.0${DEQ};      // wha
 const ROOM = `#version 300 es
 precision highp float; precision highp sampler2D; layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUV; layout(location=8) in vec4 aR0; layout(location=9) in vec4 aR1; layout(location=10) in vec4 aR2; layout(location=11) in float aBase; layout(location=12) in vec2 aG; uniform mat4 uVP; uniform highp sampler2D uPts; uniform float uKind; out vec3 vPos; out vec2 vUV; out vec3 vCol; flat out vec2 vG; flat out float vSt; out vec2 vD; invariant gl_Position;
 void main(){ vec4 q=vec4(aPos,1.0); vPos=vec3(dot(aR0,q),dot(aR1,q),dot(aR2,q)); vUV=aUV; vG=aG; int co=(int(aG.x+0.5)>>4)&3; vD=vec2(co==1||co==2 ? 1.0 : 0.0, co>=2 ? 0.0 : 1.0); vCol=vec3(0.0); vSt=0.0; if(uKind<0.5){ int i=int(aBase+0.5)+gl_VertexID; vec4 k=texelFetch(uPts,ivec2(i&2047,i>>11),0); vCol=k.rgb; vSt=k.a*255.0; } gl_Position=uVP*vec4(vPos,1.0); }`;      // uKind 0: loose things, 1: the room, 3: a cut through a wall, 4: black wire mesh, 5: clear glass, 6: a milky band on it
-const PG = drawer(ROOM, ONE + LIT + `uniform sampler2D uS; uniform samplerCube uA, uB; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform samplerCubeShadow uDA, uDB; uniform vec2 uW, uG; uniform float uAlpha, uT, uGain, uKind, uLeaf, uPhoto, uFine; in vec3 vPos; in vec2 vUV; in vec3 vCol; flat in vec2 vG; flat in float vSt; in vec2 vD; uniform sampler2D uRib; uniform float uRibOn; uniform vec3 uEA, uEB, uEye; uniform mediump sampler2DArray uGr, uBig, uFew; uniform float uLB[12]; uniform vec2 uTl[12]; uniform float uTn;
+const PG = drawer(ROOM, ONE + LIT + `uniform sampler2D uS; uniform samplerCube uA, uB; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform samplerCubeShadow uDA, uDB; uniform vec2 uW, uG; uniform float uAlpha, uT, uGain, uKind, uLeaf, uPhoto, uFine; in vec3 vPos; in vec2 vUV; in vec3 vCol; flat in vec2 vG; flat in float vSt; in vec2 vD; uniform sampler2D uRib; uniform float uRibOn; uniform vec3 uEA, uEB, uEye; uniform mediump sampler2DArray uGr, uBig, uFew; uniform float uLB[12]; uniform vec2 uTl[12]; uniform float uTn; uniform vec4 uJt[36]; uniform float uMir; uniform vec4 uMiN, uMiA, uMiB; uniform vec3 uMiC, uMiT; uniform float uMj; uniform vec4 uMjN, uMjA, uMjB; uniform vec3 uMjC, uMjE;
 float sees(samplerCubeShadow c, vec3 d, vec3 n){ float f=uLeaf>0.0 ? 1.0 : smoothstep(0.0,0.06,-dot(n,d)/length(d)); if(f<=0.0) return 0.0;      // does the place look at this side of it, not at the back? (a leaf counts from both sides)
   vec3 a=abs(d); float m=max(a.x,max(a.y,a.z)), g=max(abs(dot(n,d))/length(d),0.05), z=max(m-0.015-uLeaf-uT*4.0*m/g,0.13), r=${DEP}z${DEQ};
   vec3 t=normalize(cross(d,vec3(0.31,0.87,0.38)))*m*uT*2.4, b=normalize(cross(d,t))*m*uT*2.4; float s=texture(c,vec4(d,r))*texture(c,vec4(d+t,r))*texture(c,vec4(d-t,r))*texture(c,vec4(d+b,r))*texture(c,vec4(d-b,r));      // a little inwards of every outline
@@ -1194,6 +1196,7 @@ vec3 crisp(vec3 own, int k, int ax, vec3 n, vec3 X, vec3 Y){      // joints betw
   float px=max(length(X),length(Y)), wide=k==10 ? 1.7 : 1.0, near=(1.0-smoothstep(0.0016*wide,0.0045*wide,px))*uFine; if(near<=0.0) return own; vec3 A, B, j; vec2 p, s; float w;
   if(k==9){ A=vec3(1.0,0.0,-1.0); B=vec3(0.0,1.0,0.0); s=vec2(0.235,0.080); p=vec2(vPos.x-vPos.z,vPos.y); if(mod(floor(p.y/s.y),2.0)<0.5) p.x+=0.5*s.x; w=0.0048; j=vec3(1.75,4.2,5.0); }
   else if(k==10){ float z=0.9994; vec2 e=n.xz; for(int i=0;i<12;i++){ if(float(i)>=uTn) break; float r=dot(e,uTl[i]); if(r>z){ z=r; n=vec3(uTl[i].x,0.0,uTl[i].y); } } vec3 q=normalize(vec3(n.z,0.0,-n.x)); A=q; B=vec3(0.0,1.0,0.0); s=vec2(0.10); p=vec2(vPos.x*n.z-vPos.z*n.x+60.0,vPos.y+1.0); w=0.0017; j=vec3(0.66,1.38,1.9); }
+  else if(k==15){ int i=int(vG.y+0.5)*3; A=uJt[i].xyz; B=uJt[i+1].xyz; s=vec2(uJt[i].w,uJt[i+1].w); p=vec2(dot(vPos,A),dot(vPos,B))+uJt[i+2].xy; w=uJt[i+2].z; j=vec3(uJt[i+2].w); }      // the washrooms' tiles: every wall and floor has its own laying plan
   else if(abs(n.y)<0.9) return own;
   else if(k==11){ s=vec2(0.2,1.8); if(ax==2){ A=vec3(1.0,0.0,0.0); B=vec3(0.0,0.0,-1.0); p=vec2(vPos.x+0.83*vPos.y,-vPos.z); } else { A=vec3(0.0,0.0,-1.0); B=vec3(1.0,0.0,0.0); p=vec2(-vPos.z+0.83*vPos.y,vPos.x); } p.y+=dice(vec3(floor(p.x/s.x),3.7,1.3))*s.y; w=0.0009; j=vec3(0.25); }
   else { A=vec3(1.0,0.0,0.0); B=vec3(0.0,0.0,-1.0); s=vec2(0.6); p=vec2(vPos.x+0.17,-vPos.z+0.09); w=0.0014; j=vec3(0.36); }
@@ -1228,7 +1231,10 @@ vec3 fluted(vec3 v, vec3 X, vec3 Y){      // ribbed glass: flat towards the hall
     if(d.z<0.0){ b=refract(refract(d,N,0.6667),g,1.5); r=reflect(d,N); f=1.0-abs(dot(d,N)); } else { b=refract(refract(d,-g,0.6667),-N,1.5); r=reflect(d,g); f=1.0-abs(d.z); }
     f*=f*f*f*f; f=0.04+0.96*f; f=2.0*f/(1.0+f); vec3 R=min(beyond(vPos,r,k),vec3(1.5)); L+=t*(dot(b,b)<0.5 ? R : mix(beyond(vPos,b,l)*vec3(0.78,0.92,0.90),R,f)); }
   L*=uGain/max(W,0.01); return pow(L/(L+0.193),vec3(0.63)); }
-void main(){ vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y)); if(dot(n,v)>0.0) n=-n; vec3 e=normalize(floor(n*200.0+0.5));      // e: the same direction without the last trembling digits, so that patterns lie still on a wall 30 m from the zero point
+void main(){ if(uMir>0.5){ float k=dot(uMiN.xyz,vPos)-uMiN.w, e=uMiN.w-dot(uMiN.xyz,uEye); if(k<0.001) discard; vec3 q=mix(uEye+2.0*e*uMiN.xyz,vPos-2.0*k*uMiN.xyz,e/(e+k))-uMiC; if(abs(dot(q,uMiA.xyz))>uMiA.w+0.025||abs(dot(q,uMiB.xyz))>uMiB.w+0.025) discard;
+    if(uMj>1.5){ float a=dot(uMjN.xyz,uEye)-uMjN.w, b=uMjN.w-dot(uMjN.xyz,vPos); if(a>0.0&&b>0.0004){ vec3 r=mix(uEye,vPos,a/(a+b))-uMjC; if(abs(dot(r,uMjA.xyz))<uMjA.w&&abs(dot(r,uMjB.xyz))<uMjB.w) discard; } }      // a second mirror seen in the first one: what lies behind its glass is left out ...
+    else if(uMj>0.5){ vec3 r=q+uMiC; float a=uMjN.w-dot(uMjN.xyz,uMjE), b=dot(uMjN.xyz,r)-uMjN.w; if(b<0.001) discard; r=mix(uMjE,r,a/(a+b))-uMjC; if(abs(dot(r,uMjA.xyz))>uMjA.w+0.025||abs(dot(r,uMjB.xyz))>uMjB.w+0.025) discard; } }      // in a mirror: only what is seen through its own outline
+  vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y)); if(dot(n,v)>0.0) n=-n; vec3 e=normalize(floor(n*200.0+0.5));      // e: the same direction without the last trembling digits, so that patterns lie still on a wall 30 m from the zero point
   if(uKind>2.5){ float f=pow(1.0-abs(dot(n,normalize(v))),4.0); if(uKind>5.5) frag=vec4(lit(vec3(0.86,0.885,0.88),uGain),0.40*uAlpha); else if(uKind<3.5) frag=vec4(vec3(0.105,0.108,0.115),uAlpha); else if(uKind<4.5) frag=vec4(lit(vec3(0.085,0.087,0.092),uGain),0.22*uAlpha); else frag=vec4(lit(vec3(0.62,0.66,0.66),uGain),(0.035+0.30*f)*uAlpha); return; }
   vec4 F=vec4(0.0); int kd=int(vG.x+0.5), ax=(kd>>4)&3; kd&=15;
   vec3 own=uKind>0.5 ? texture(uS,vUV).rgb : vCol; if(kd==6) own=times(texture(uFew,vec3(vD,vG.y)).rgb,own*own*4.0); else if(kd==14){ own=times(texture(uBig,vec3(vD,vG.y)).rgb,own*own*4.0); kd=0; } own=lit(own,uGain); if(kd>8){ own=kd==13 ? chips(own) : crisp(own,kd,ax,n,X,Y); kd=kd==11 ? 1 : kd==9 ? 3 : 0; } float reach=kd>6 ? 0.09 : 0.26;      // ribbed glass looks different from every side: its photo only counts right at its place
@@ -1238,7 +1244,7 @@ void main(){ vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y
   else if(kd==8 && uRibOn>0.5) c=fluted(v,X,Y);
   else if(kd==8){ float t=dot(vPos,normalize(cross(e,vec3(0.0,1.0,0.0))+vec3(1e-5)))/0.025, w=1.0-smoothstep(0.25,0.7,fwidth(t)), m=dot(normalize(v),normalize(cross(e,vec3(0.0,1.0,0.0))+vec3(1e-5))); c=times(c,vec3(1.0+w*(0.20*cos(6.2832*t)+0.16*sin(6.2832*t)*m+0.07*cos(12.566*t)))); }      // the upright ribs of the glass, once you are near enough to see them
   if(F.a>0.0) c=mix(c,F.rgb/F.a,min(1.0,F.a)*uPhoto);
-  frag=vec4(max(c,0.0),uAlpha); }`);
+  if(uMir>0.5) c=times(c,mix(uMiT,vec3(0.9),pow(1.0-abs(dot(normalize(v),uMiN.xyz)),5.0))); frag=vec4(max(c,0.0),uAlpha); }`);
 // the soft glow round every lamp that a camera sees, and thin light lines far away, which would otherwise break up into dots: three widths of glow, the same as in the photos
 const PGLOW = !real.ok ? null : ((...a) => { try { return prog(...a); } catch (e) { return null; } })(`#version 300 es
 precision highp float; layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec3 aN; layout(location=3) in vec3 aC; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSize; uniform float uF; flat out vec4 vAB; flat out vec4 vW; flat out vec3 vC;
@@ -1359,7 +1365,8 @@ function readHall(buf) {                          // walls, floors, ceiling, fur
   for (let i = 0; i < h.v; i++) { p[i * 10 + 7] = c[3][i]; p[i * 10 + 8] = c[4][i]; }
   let r = at + h.f, k = 0, s = 0; const g = r + h.t * 3; for (let f = 0; f < h.f; f++) { const n = U[at + f]; for (let j = (n - 2) * 3; j > 0; j--) ix[k++] = s + U[r++]; if (h.g) { const K = U[g + f], A = U[g + h.f + f] << 8, pic = (K & 15) === 5 || (K & 15) === 6 || (K & 15) === 14; for (let j = 0; j < n; j++) p[(s + j) * 10 + 6] = (pic ? (K & 15) | ((K >> 4) + (K & 64 ? 4 - j : j) & 3) << 4 : K) | A; } s += n; }      // the fourth number: what kind of surface it is, and where its grain starts
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao); store(p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 14); gl.enableVertexAttribArray(12); gl.vertexAttribPointer(12, 2, gl.UNSIGNED_BYTE, false, 20, 12); store(turn(ix), gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null);
-  const parts = {}; for (const [n, a, b] of h.parts) parts[n] = [a, b]; return { vao, parts, lo: h.lo, sz: h.sz, lod: h.lod || [[], []], tile: h.tile && h.tile.length ? new Float32Array(h.tile.flat()) : null, glow: h.glow && h.glow.length && PGLOW ? glows(h.glow) : null };
+  const parts = {}; for (const [n, a, b] of h.parts) parts[n] = [a, b]; return { vao, parts, lo: h.lo, sz: h.sz, lod: h.lod || [[], []], tile: h.tile && h.tile.length ? new Float32Array(h.tile.flat()) : null, glow: h.glow && h.glow.length && PGLOW ? glows(h.glow) : null, joints: h.joints && h.joints.length ? new Float32Array(h.joints.flat(2)) : null, hi: h.lo.map((x, i) => x + h.sz[i]),
+    mirrors: (h.mirrors || []).map(([c, n, a, w, b, t, tint]) => { const d = V.dot(n, c), R = new Float32Array(16), q = [-1, 1].flatMap(i => [-1, 1].map(j => V.add(c, V.add(V.mul(a, i * w), V.mul(b, j * t))))); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) R[j * 4 + i] = (i === j ? 1 : 0) - (i < 3 && j < 3 ? 2 * n[i] * n[j] : 0) + (i < 3 && j === 3 ? 2 * d * n[i] : 0); return { c, n, a, w, b, t, d, tint, R, lo: [0, 1, 2].map(k => Math.min(...q.map(p => p[k]))), hi: [0, 1, 2].map(k => Math.max(...q.map(p => p[k]))) }; }) };
 }
 function readThings(buf) {                        // chairs, plants, sofas, cups ...
   const [{ kinds: H }, a0, U] = headOf(buf); let at = a0, nv = 0, nt = 0, nk = 0, vi = 0, ii = 0, first = 0; for (const h of H) { nv += h.v * 3; nt += h.t * 3; nk += h.k; } const P0 = at + nk * 48, I0 = P0 + 2 * nv;
@@ -1421,12 +1428,38 @@ let coming = null; const loadRoom = () => coming || (coming = (async () => {
   } catch (e) { console.warn('The room did not load:', e.message); real.ok = false; for (const q of document.querySelectorAll('.lookonly')) q.style.display = 'none'; note('The real look did not load here. This is the simple drawing.', 6000); if (real.on) { leave(); real.on = false; } letGo(true); }      // never half a room: then the simple drawing does the job, and you walk in it the same way
   dirty = true;
 })());
+// the washrooms are a small package of their own, fetched after the room itself, on a phone only when one comes near them. Until it is there, that corner keeps its plain walls
+let annex = null, annexJob = null, flip = false; const LAV = SC.annex || null;
+const loadAnnex = () => !LAV || annexJob || (annexJob = (async () => { try {
+  const F = [...['annex', 'annex_shapes', 'annex_points'].map(q => again(() => packed(q))), again(() => blobOf(SMALL ? 'annex_s' : 'annex'))], step = (i, f) => inTurn(async () => { const q = await F[i]; F[i] = null; const v = f(i < 3 ? await unpacked(q) : await picOf(q, 4096)); await nextFrame(); return v; }); await Promise.all(F);      // fetched together, unpacked one after the other
+  const h = await step(0, readHall); h.things = await step(1, readThings); h.pts = await step(2, readPoints); h.light = await step(3, readLight); annex = h;
+  for (const S of sets.values()) if (SPOT[S.id].w[2] > 20) { S.depth = null; S.side = 0; } dirty = true;      // what the places near by see is worked out anew
+} catch (e) { console.warn('The washrooms did not load:', e.message); annexJob = null; } })());
+const dress = h => { gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, h.light); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, h.pts); if (h.joints) gl.uniform4fv(PG.u['uJt[0]'], h.joints.subarray(0, 144)); };      // the colours of one package
+function inAnnex(Pg, f) { const H = hall, T = things; hall = annex; things = annex.things; if (Pg === PG) dress(annex); f(); hall = H; things = T; if (Pg === PG) dress(H); }
+function inView(VP, lo, hi) { const n = [0, 0, 0, 0, 0]; for (let i = 0; i < 8; i++) { const p = [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]], q = [0, 1, 3].map(r => VP[r] * p[0] + VP[4 + r] * p[1] + VP[8 + r] * p[2] + VP[12 + r]); if (q[0] < -q[2]) n[0]++; if (q[0] > q[2]) n[1]++; if (q[1] < -q[2]) n[2]++; if (q[1] > q[2]) n[3]++; if (q[2] < 0) n[4]++; } return !n.includes(8); }
+let outNow = null;                                // how the outdoors were just drawn: a mirror shows them too, through an open door and a window
+function mirrored(VP, eye, R) {                      // a mirror shows the same room once more, turned round behind the glass, and only through the mirror's own outline
+  if (real.noMirror) return null; const L = [], done = new Set();
+  for (const h of SMALL || real.res < 0.8 ? [annex] : [hall, annex]) if (h && h.mirrors) for (const m of h.mirrors) if (V.dot(m.n, eye) - m.d > 0.01 && V.len(V.sub(m.c, eye)) < 7 && inView(VP, m.lo, m.hi)) { L.push([m, h]); done.add(h); }
+  if (!L.length) return null; gl.uniform1f(PG.u.uMir, 1); flip = true;
+  for (const [m, h] of L) { const e = V.dot(m.n, eye) - m.d, vp = M.mul(VP, m.R); gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (outNow) { const turn = v => V.sub(v, V.mul(m.n, 2 * V.dot(m.n, v))), Q = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const p = [i & 1 ? m.hi[0] : m.lo[0], i & 2 ? m.hi[1] : m.lo[1], i & 4 ? m.hi[2] : m.lo[2]]; return [0, 1, 3].map(r => VP[r] * p[0] + VP[4 + r] * p[1] + VP[8 + r] * p[2] + VP[12 + r]); }), W0 = gl.drawingBufferWidth, H0 = gl.drawingBufferHeight, side = (k, n) => Q.some(q => q[2] < 0.05) ? [0, n] : [Math.max(0, Math.floor((Math.min(...Q.map(q => q[k] / q[2])) * 0.5 + 0.5) * n) - 1), Math.min(n, Math.ceil((Math.max(...Q.map(q => q[k] / q[2])) * 0.5 + 0.5) * n) + 1)], [x0, x1] = side(0, W0), [y0, y1] = side(1, H0);
+      if (x1 > x0 && y1 > y0) { const B = [0, 3, 6].flatMap(i => turn([R[i], R[i + 1], R[i + 2]])); gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, y0, x1 - x0, y1 - y0); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.useProgram(PW.p); gl.uniformMatrix3fv(PW.u.uR, false, new Float32Array(B)); gl.uniform3fv(PW.u.uEye, V.sub(eye, V.mul(m.n, 2 * e))); gl.uniform4f(PW.u.uOut, outNow[0], outNow[1], outNow[2] * m.tint[1], 0); gl.bindVertexArray(lookVAO); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.useProgram(PG.p); } }
+    const EA = V.sub(eye, V.mul(m.n, 2 * e)), set = (k, o, t) => { gl.uniform4f(PG.u['uM' + k + 'N'], ...o.n, o.d); gl.uniform4f(PG.u['uM' + k + 'A'], ...o.a, o.w); gl.uniform4f(PG.u['uM' + k + 'B'], ...o.b, o.t); gl.uniform3fv(PG.u['uM' + k + 'C'], o.c); if (t) gl.uniform3fv(PG.u.uMiT, t); };
+    const draw = (P_, E_) => { gl.uniformMatrix4fv(PG.u.uVP, false, P_); gl.uniform3fv(PG.u.uEye, E_); gl.uniform1f(PG.u.uKind, 1); walls('room', 'high'); const more = () => { gl.uniform1f(PG.u.uKind, 0); drawThings(P_, PG, false, null); }; if (h === hall) more(); else inAnnex(PG, () => { gl.uniform1f(PG.u.uKind, 1); walls('room', 'high'); more(); }); };
+    const o = h.mirrors.filter(q => q !== m && V.dot(q.n, EA) - q.d > 0.02 && V.len(V.sub(q.c, m.c)) < 4 && inView(vp, q.lo, q.hi)).sort((p, q) => V.len(V.sub(p.c, m.c)) - V.len(V.sub(q.c, m.c)))[0];
+    if (o) { set('i', o, m.tint.map((v, i) => v * o.tint[i])); set('j', m); gl.uniform3fv(PG.u.uMjE, EA); gl.uniform1f(PG.u.uMj, 1); flip = false; draw(M.mul(vp, o.R), V.sub(EA, V.mul(o.n, 2 * (V.dot(o.n, EA) - o.d)))); flip = true; gl.clear(gl.DEPTH_BUFFER_BIT); set('j', o); }      // the other mirror of the same room shows in this one: first what it shows, then the room round it
+    gl.uniform1f(PG.u.uMj, o ? 2 : 0); set('i', m, m.tint); draw(vp, EA); }
+  flip = false; gl.uniform1f(PG.u.uMir, 0); gl.uniform1f(PG.u.uMj, 0); gl.uniform3fv(PG.u.uEye, eye); gl.uniformMatrix4fv(PG.u.uVP, false, VP);
+  gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); gl.useProgram(PR.p); gl.uniformMatrix4fv(PR.u.uVP, false, VP); if (done.has(hall)) walls('mirror'); if (done.has(annex)) inAnnex(PR, () => walls('mirror')); gl.colorMask(true, true, true, true); gl.useProgram(PG.p); return done;
+}
 const outdoorsOf = e => e[1] > 2.72 || e[0] < 0 || e[0] > 8 || e[2] < 0 || e[2] > HALL.y1;      // looking in from above or from outside: no ceiling, and walls only from their inner side
 function drawThings(VP, Pg, above, off, clear) {         // only the copies that can be in the picture. off: leaves are drawn a little fatter into what a place sees; they may then lie a little deeper themselves (uLeaf): the photos have finer leaves than these shapes
   const R = i => [VP[i], VP[4 + i], VP[8 + i], VP[12 + i]], w = R(3), F = [], S = 13; for (const i of [0, 1]) for (const s of [1, -1]) { const p = R(i).map((v, j) => w[j] + s * v), l = Math.hypot(p[0], p[1], p[2]); F.push(p.map(v => v / l)); }
   for (const t of things) {
     if (above && t.hangs || t.clear !== !!clear) continue; let n = 0; for (let i = 0; i < t.k; i++) { const x = t.C[i * 3], y = t.C[i * 3 + 1], z = t.C[i * 3 + 2]; let ok = true; for (const p of F) if (p[0] * x + p[1] * y + p[2] * z + p[3] < -t.r) { ok = false; break; } if (ok) { for (let j = 0; j < S; j++) t.now[n * S + j] = t.M[i * S + j]; n++; } }
-    if (!n) continue; if (t.leaf || clear) gl.disable(gl.CULL_FACE); else { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); } gl.bindVertexArray(t.vao);      // undersides never show: a thin thing's dark one would flicker through its top
+    if (!n) continue; if (t.leaf || clear) gl.disable(gl.CULL_FACE); else { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(flip ? gl.CW : gl.CCW); } gl.bindVertexArray(t.vao);      // undersides never show: a thin thing's dark one would flicker through its top
     gl.bindBuffer(gl.ARRAY_BUFFER, t.mb); gl.bufferData(gl.ARRAY_BUFFER, t.now.subarray(0, n * S), gl.DYNAMIC_DRAW); if (Pg.u.uLeaf) gl.uniform1f(Pg.u.uLeaf, t.leaf ? 0.035 : 0); gl.drawElementsInstanced(gl.TRIANGLES, t.count, gl.UNSIGNED_SHORT, 0, n);
     if (off && t.leaf) { for (const o of off) { gl.uniform3fv(Pg.u.uOff, o); gl.drawElementsInstanced(gl.TRIANGLES, t.count, gl.UNSIGNED_SHORT, 0, n); } gl.uniform3f(Pg.u.uOff, 0, 0, 0); }
   }
@@ -1448,10 +1481,13 @@ function walls(...names) {                        // parts of the room; their nu
   gl.disable(gl.POLYGON_OFFSET_FILL); gl.vertexAttrib4f(8, 1, 0, 0, 0); gl.vertexAttrib4f(9, 0, 1, 0, 0); gl.vertexAttrib4f(10, 0, 0, 1, 0);
 }
 function solids(VP, Pg, above, off) {             // everything that hides what stands behind it
-  const kind = k => { if (Pg.u.uKind) gl.uniform1f(Pg.u.uKind, k); }; if (above) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); }
-  kind(1); walls('room'); if (!above) walls('out'); if (!above || ceilMode === 'on') walls('high'); if (above) { kind(3); walls('cut'); gl.disable(gl.CULL_FACE); }
-  kind(0); drawThings(VP, Pg, above, off);
+  const kind = k => { if (Pg.u.uKind) gl.uniform1f(Pg.u.uKind, k); }, all = () => {
+    if (above) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); }
+    kind(1); walls('room'); if (!annex) walls('old'); if (!above) walls('out'); if (!above || ceilMode === 'on') walls('high'); if (!glassy || !glassy.has(hall)) walls('mirror'); if (above) { kind(3); walls('cut'); gl.disable(gl.CULL_FACE); }
+    kind(0); drawThings(VP, Pg, above, off); };
+  all(); if (annex && inView(VP, annex.lo, annex.hi)) inAnnex(Pg, all);
 }
+let glassy = null;                                // the mirrors of these packages are drawn for themselves in this picture
 const SEE = SMALL ? 512 : 1024, SORTS = HP.get('chip') !== 'other' && (() => { const x = gl.getExtension('WEBGL_debug_renderer_info'); return /apple/i.test(String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); })();      // Apple's chips leave out hidden things by themselves; for the others the distances are drawn first
 const FACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];
 function seen(S, one) {                           // what a place can see: the distance to the nearest solid thing all round it. A picture is only thrown onto things its own place sees, so nothing shows twice. one: a single side at a time
@@ -1501,6 +1537,7 @@ function tidy(room) {                             // lets go of the places that 
 }
 let fetching = 0, ranked = 0;
 function feed(dt) {                               // fetches the pictures of the places around you, the nearest ones ahead of you first
+  if (hall && LAV && !annex && (cam.eye[2] > 21 || outdoorsOf(cam.eye) || !SMALL && outs.length)) loadAnnex();
   if (hall) for (const S of sets.values()) if (S.tex && !S.depth) { seen(S, true); if (!S.depth) dirty = true; break; }
   if (real.alpha < 1) return; const walking = real.still < 0.3; ranked += dt;
   if (ranked > 0.2) { ranked = 0; outStep(); const p = [cam.eye[0] + real.run[0] * 0.7 + real.push[0], cam.eye[1], cam.eye[2] + real.run[1] * 0.7 + real.push[1]], f = V.norm(V.sub(cam.tgt, cam.eye)); for (const s of STOPS) { const o = V.sub(s.w, p), d = Math.max(0.3, V.len(o)); s.rank = d > 8 ? 0 : (1.35 + V.dot(o, f) / d) * (clear(p[0], p[2], s.w[0], s.w[2]) ? 1 : 0.12) / (d * d); } }
@@ -1508,8 +1545,8 @@ function feed(dt) {                               // fetches the pictures of the
   tidy(); for (const s of L.slice(0, KEEP - 1)) { const S = sets.get(s.id); if (S) { S.out = false; continue; } if (fetching >= (walking ? 2 : 1)) break; if (s.rank < low * 1.25) continue; fetching++; loadSpot(s.id).catch(() => {}).then(() => { fetching--; tidy(); }); }
 }
 function aimOf(v) {                               // where a view looks in this window: tall and squarish windows have their own aim
-  if (v.tlook && window.innerWidth > 720 && cv.clientWidth < cv.clientHeight) return v.tlook; if (v.plook && cv.clientWidth < cv.clientHeight) return v.plook;
-  if (v.slook && cv.clientWidth - (window.innerWidth < 720 ? 0 : 273) < 1.2 * cv.clientHeight) return v.slook; return v.look;
+  if (v.tlook && !NARROW() && cv.clientWidth < cv.clientHeight) return v.tlook; if (v.plook && cv.clientWidth < cv.clientHeight) return v.plook;
+  if (v.slook && cv.clientWidth - (NARROW() ? 0 : 273) < 1.2 * cv.clientHeight) return v.slook; return v.look;
 }
 function loadCrisp(S, vi) {
   if (S.crisp.has(vi)) return; const C = { tex: null }, live = () => sets.get(S.id) === S && S.crisp.get(vi) === C; S.crisp.set(vi, C);
@@ -1690,21 +1727,22 @@ function drawRoom(src, eye, VP, R, al) {          // from anywhere: first the ou
     gl.useProgram(PW.p); cube(3, A.tex, PW.u.uA); cube(7, A.depth, PW.u.uDA); crispOf(PW, A, 'A', 5); gl.uniform1f(PW.u.uAlpha, 1); gl.uniform3fv(PW.u.uEye, eye); gl.uniformMatrix3fv(PW.u.uR, false, R);
     const O = outs.slice().sort((p, q) => Math.abs(p.e[2] - eye[2]) - Math.abs(q.e[2] - eye[2])), o1 = O[0], o2 = O[1] || O[0], span = o1 && o2 !== o1 ? Math.abs(o1.e[2] - o2.e[2]) : 1, near = o1 ? Math.min(1, Math.abs(o1.e[2] - eye[2]) / span) : 0;
     cube(13, o1 ? o1.tex : none.tex, PW.u.uOA); cube(14, o1 ? o2.tex : none.tex, PW.u.uOB); if (o1) { gl.uniform3fv(PW.u.uPA, o1.e); gl.uniform3fv(PW.u.uPB, o2.e); } const between = o1 && o2 !== o1 && (eye[2] - o1.e[2]) * (o2.e[2] - o1.e[2]) > 0, tb = Math.max(0, Math.min(1, (near - 0.5) * span + 0.5)), blend = tb * tb * (3 - 2 * tb);      // always one clean picture, and within a step of the middle between two of them one runs into the other
-    gl.uniform4f(PW.u.uOut, o1 ? 1 : 0, between ? blend : 0, Math.pow(2, ev - 0.9), A.id ? al * Math.max(0, 1 - V.len(V.sub(eye, at(A))) / 0.9) : 0);
+    outNow = [o1 ? 1 : 0, between ? blend : 0, Math.pow(2, ev - 0.9)]; gl.uniform4f(PW.u.uOut, ...outNow, A.id ? al * Math.max(0, 1 - V.len(V.sub(eye, at(A))) / 0.9) : 0);
     gl.bindVertexArray(lookVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); if (!SORTS) { gl.colorMask(false, false, false, false); gl.useProgram(PR.p); gl.uniformMatrix4fv(PR.u.uVP, false, VP); solids(VP, PR, above); gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); }
-  gl.useProgram(PG.p); cube(3, A.tex, PG.u.uA); cube(4, B.tex, PG.u.uB); cube(7, A.depth, PG.u.uDA); cube(8, B.depth, PG.u.uDB); crispOf(PG, A, 'A', 5); crispOf(PG, B, 'B', 6); gl.uniform3fv(PG.u.uEA, at(A)); gl.uniform3fv(PG.u.uEB, at(B));
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.useProgram(PG.p); cube(3, A.tex, PG.u.uA); cube(4, B.tex, PG.u.uB); cube(7, A.depth, PG.u.uDA); cube(8, B.depth, PG.u.uDB); crispOf(PG, A, 'A', 5); crispOf(PG, B, 'B', 6); gl.uniform3fv(PG.u.uEA, at(A)); gl.uniform3fv(PG.u.uEB, at(B));
   gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, hall.light); gl.uniform1i(PG.u.uS, 9); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, hall.pts); gl.uniform1i(PG.u.uPts, 10); gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hall.grain); gl.uniform1i(PG.u.uGr, 11); gl.uniform1f(PG.u.uFine, real.fine === undefined ? 1 : real.fine);
   for (const [k, unit, a, b] of [['big', 12, PG.u.uBig, PG.u['uLB[0]']], ['few', 15, PG.u.uFew, PG.u['uLF[0]']]]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hall[k]); gl.uniform1i(a, unit); if (hall[k + 'L']) gl.uniform1fv(b, hall[k + 'L']); }
   if (PG.u.uRib) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, hall.rib || hall.light); gl.uniform1i(PG.u.uRib, 1); gl.uniform1f(PG.u.uRibOn, hall.rib && !real.noRib ? 1 : 0); }
   if (hall.tile) gl.uniform2fv(PG.u['uTl[0]'], hall.tile.subarray(0, 24)); gl.uniform1f(PG.u.uTn, hall.tile ? Math.min(12, hall.tile.length / 2) : 0);
   gl.uniform2f(PG.u.uW, above || !A.id ? 0 : src[0][1] * al, above || !B.id ? 0 : src[1][1] * al); gl.uniform2f(PG.u.uG, A.id ? Math.pow(2, ev - evOf(A)) : 1, B.id ? Math.pow(2, ev - evOf(B)) : 1); gl.uniform1f(PG.u.uGain, Math.pow(2, ev - REF)); gl.uniform1f(PG.u.uPhoto, real.photo === undefined ? al : al * real.photo);
-  gl.uniform1f(PG.u.uAlpha, 1); gl.uniformMatrix4fv(PG.u.uVP, false, VP); gl.uniform3fv(PG.u.uEye, eye); gl.uniform1f(PG.u.uT, 2 / SEE); solids(VP, PG, above); gl.depthFunc(gl.LESS);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(PG.u.uKind, 4); walls('mesh'); gl.uniform1f(PG.u.uKind, 6); walls('frost'); gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true);
+  gl.uniform1f(PG.u.uAlpha, 1); gl.uniformMatrix4fv(PG.u.uVP, false, VP); gl.uniform3fv(PG.u.uEye, eye); gl.uniform1f(PG.u.uT, 2 / SEE); glassy = above ? null : mirrored(VP, eye, R);
+  if (!SORTS) { gl.colorMask(false, false, false, false); gl.useProgram(PR.p); gl.uniformMatrix4fv(PR.u.uVP, false, VP); solids(VP, PR, above); gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); gl.useProgram(PG.p); }
+  solids(VP, PG, above); glassy = null; gl.depthFunc(gl.LESS);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(PG.u.uKind, 4); walls('mesh'); gl.uniform1f(PG.u.uKind, 6); walls('frost'); gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true); if (annex) inAnnex(PG, () => { gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true); });
   if (hall.glow && !above && real.glow !== 0) {          // the photos have this glow in them already: close to a place it steps back
     const far = A.id ? V.len(V.sub(eye, at(A))) : 9, k = 1 - (A.id ? 0.9 * al * src[0][1] * Math.max(0, 1 - far / 1.6) : 0); gl.useProgram(PGLOW.p); gl.uniformMatrix4fv(PGLOW.u.uVP, false, VP); gl.uniform3fv(PGLOW.u.uEye, eye); gl.uniform2f(PGLOW.u.uSize, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(PGLOW.u.uF, gl.drawingBufferHeight / 2 * Math.hypot(VP[1], VP[5], VP[9])); gl.uniform1f(PGLOW.u.uGlow, Math.pow(2, ev) * (real.glow || 1)); gl.uniform1f(PGLOW.u.uAlpha, k);
-    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ZERO, gl.ONE); gl.bindVertexArray(hall.glow.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, hall.glow.n); gl.bindVertexArray(null);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ZERO, gl.ONE); for (const h of [hall, annex]) if (h && h.glow) { gl.bindVertexArray(h.glow.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, h.glow.n); } gl.bindVertexArray(null);
   }
   gl.depthMask(true); gl.disable(gl.BLEND);
 }
@@ -1726,7 +1764,7 @@ function buildDots(quiet) {
   for (const t of L) { const q = (here && s.dots && s.dots[t.id]) || [t.eye[0], t.eye[1], 0], b = document.createElement('button'), i = document.createElement('i'), n = document.createElement('span'); b.className = 'ring'; n.textContent = t.name; b.setAttribute('aria-label', 'Go to: ' + t.name); b.append(i, n); b.onclick = () => go(t.id, null); dotWrap.appendChild(b); dots.push({ b, i, id: t.id, p: W(q[0], q[1], (q[2] || 0) + 0.015) }); }
 }
 function placeDots(VP, w, h) {
-  const on = showing() && !real.move && real.alpha > 0.5, low = h - (window.innerWidth < 720 ? 74 : 62);
+  const on = showing() && !real.move && real.alpha > 0.5, low = h - (NARROW() ? 74 : 62);
   for (const d of dots) { const v = on ? M.xf(VP, d.p) : null; if (!v || v[3] <= 0.2 || Math.abs(v[0]) > 1.02 || v[1] > 1.05 || v[1] < -1.75) { d.b.style.display = 'none'; continue; }
     const o = V.sub(d.p, cam.eye), L = V.len(o), s = Math.max(0.42, Math.min(1.25, 3.1 / L)), q = Math.max(0.16, Math.min(1, -o[1] / L * 1.05)); d.b.style.display = 'block'; d.b.style.transform = `translate(${((v[0] * 0.5 + 0.5) * w).toFixed(1)}px, ${Math.min(low, (-v[1] * 0.5 + 0.5) * h).toFixed(1)}px)`; d.i.style.transform = `translate(-50%, -50%) scale(${s.toFixed(3)}, ${(s * q).toFixed(3)})`; }
 }
