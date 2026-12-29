@@ -422,8 +422,13 @@ for (const k in batches) if (batches[k].i.length) { meshes[k] = upload(batches[k
 const casterMesh = caster.i.length ? upload(caster) : null;
 
 // ------------------------------------------------------------------ textures for panels (art, signs, mural, logo)
+const POCKET = Math.min(screen.width, screen.height) < 600;      // a phone's memory is small: the simple drawing's pictures are kept small there, and every canvas is given back at once
+function pocket(cvs, most = 512) {
+  const k = POCKET ? Math.min(1, most / Math.max(cvs.width, cvs.height)) : 1; if (k === 1) return cvs;
+  const c = document.createElement('canvas'); c.width = Math.max(8, Math.round(cvs.width * k)); c.height = Math.max(8, Math.round(cvs.height * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cvs, 0, 0, c.width, c.height); cvs.width = cvs.height = 0; return c;
+}
 function painter(tex, w, h) {
-  const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h; const x = cvs.getContext('2d');
+  const cvs = document.createElement('canvas'), fit = POCKET && tex.k !== 'reliefpeak' ? Math.min(1, 512 / Math.max(w, h)) : 1; cvs.width = Math.max(8, Math.round(w * fit)); cvs.height = Math.max(8, Math.round(h * fit)); const x = cvs.getContext('2d'); if (fit < 1) x.scale(cvs.width / w, cvs.height / h);
   const cols = tex.cols || ['#2F5D50', '#C2410C', '#E9DCC7', '#1F2328'];
   const bg = tex.bg || '#F4EFE6';
   const k = tex.k;
@@ -689,7 +694,7 @@ function loadPic(tex, m) {            // a picture kept inside the scene data: d
   const show = im => {
     const c = document.createElement('canvas'); c.width = (tex.px || [im.width])[0]; c.height = (tex.px || [0, im.height])[1];
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    gl.activeTexture(gl.TEXTURE1); const t = makeTex(c); gl.activeTexture(gl.TEXTURE0); gl.deleteTexture(m.tex); m.tex = t; dirty = true;
+    gl.activeTexture(gl.TEXTURE1); const pc = pocket(c), t = makeTex(pc); if (POCKET) { pc.width = pc.height = 0; if (im.close) im.close(); } gl.activeTexture(gl.TEXTURE0); gl.deleteTexture(m.tex); m.tex = t; dirty = true;
   };
   const viaTag = () => { const im = new Image(); im.onload = () => show(im); im.src = src; };
   try {                                 // from the bytes first, which works where a page may not load data: pictures
@@ -700,7 +705,7 @@ function loadPic(tex, m) {            // a picture kept inside the scene data: d
 const txTex = {};
 function tileTex(name) {
   if (txTex[name]) return txTex[name]; const d = TXDEF[name], base = d.of ? TXDEF[d.of] : d;
-  const t = makeTex(tilePainter(base, base.px[0], base.px[1])); gl.bindTexture(gl.TEXTURE_2D, t);
+  const t = makeTex(pocket(tilePainter(base, base.px[0], base.px[1]))); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT); return (txTex[name] = t);
 }
 for (const pn of (SC.panels || [])) {
@@ -736,7 +741,7 @@ for (const pn of (SC.panels || [])) {
   const asp = wid / hei; const PX = 1024 * (pn.tex.res || 1);
   const w = Math.max(64, Math.min(4096, Math.round(asp >= 1 ? PX * Math.min(asp, 4) : PX * asp))), h = Math.max(64, Math.min(4096, Math.round(asp >= 1 ? PX * Math.min(asp, 4) / asp : PX)));
   const pxs = pn.tex.px || [w, h];
-  const m = upload(G); m.tex = makeTex(painter(pn.tex, pxs[0], pxs[1])); m.g = pn.g || 'main'; m.lit = pn.lit || 0; m.glow = pn.glow || 0; if (pn.dim) m.tint = [pn.dim, pn.dim, pn.dim];
+  const m = upload(G); const pc = pocket(painter(pn.tex, pxs[0], pxs[1])); m.tex = makeTex(pc); if (POCKET) pc.width = pc.height = 0; m.g = pn.g || 'main'; m.lit = pn.lit || 0; m.glow = pn.glow || 0; if (pn.dim) m.tint = [pn.dim, pn.dim, pn.dim];
   if (pn.tex.k === 'img') loadPic(pn.tex, m);
   panelMeshes.push(m);
 }
@@ -1086,7 +1091,7 @@ document.getElementById('panelToggle').onclick = () => { if (panel.classList.tog
 // On top of that, every standing place has six true-light photos all round (look/<place>/px nx pz nz up dn .webp) and a crisp one for every view that starts there (viewNN.webp). Standing on a place, its photos are shown as they are; a few steps from it they have faded over into the room's own colours.
 const HP = new URLSearchParams(location.hash.slice(1));
 const STOPS = SC.stops || [], SPOT = {}; STOPS.forEach(s => { s.w = W(s.eye[0], s.eye[1], s.eye[2]); SPOT[s.id] = s; });
-const SMALL = Math.min(screen.width, screen.height) < 600, SIDE_MAX = SMALL ? 1280 : 4096, KEEP = SMALL ? 3 : 4;
+const SMALL = Math.min(screen.width, screen.height) < 600, SIDE_MAX = SMALL ? 1024 : 4096, KEEP = SMALL ? 2 : 4;
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;      // people who ask their device for less motion get a soft change of picture instead of a glide
 const real = { ok: STOPS.length > 0, on: STOPS.length > 0 && HP.get('look') !== 'draw', at: null, alpha: 0, want: 0, A: null, src: [], move: null, job: 0, spin: null, after: null, push: [0, 0], run: [0, 0], still: 9, res: 1, slow: 0 };
 const FULL = `#version 300 es
@@ -1114,9 +1119,9 @@ void main(){ vec3 d=uR*vec3(vN,1.0); const float r=${DEP}14.0${DEQ};      // wha
   vec3 e=normalize(d), u=normalize(cross(e,vec3(0.31,0.87,0.38)))*0.006, v=cross(e,u); float s=uOut.w>0.0 ? texture(uDA,vec4(e,r))*texture(uDA,vec4(e+u,r))*texture(uDA,vec4(e-u,r))*texture(uDA,vec4(e+v,r))*texture(uDA,vec4(e-v,r)) : 0.0;      // close to a place: its own picture of it, where it looks out of a window
   frag=vec4(mix(o,one(uA,uIA,uMA,uQA,d,0.0),s*uOut.w),uAlpha); }`);
 const ROOM = `#version 300 es
-precision highp float; precision highp sampler2D; layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUV; layout(location=8) in vec4 aR0; layout(location=9) in vec4 aR1; layout(location=10) in vec4 aR2; layout(location=11) in float aBase; layout(location=12) in vec2 aG; uniform mat4 uVP; uniform highp sampler2D uPts; uniform float uKind; out vec3 vPos; out vec2 vUV; out vec3 vCol; flat out vec2 vG; out vec2 vD; invariant gl_Position;
-void main(){ vec4 q=vec4(aPos,1.0); vPos=vec3(dot(aR0,q),dot(aR1,q),dot(aR2,q)); vUV=aUV; vG=aG; int co=(int(aG.x+0.5)>>4)&3; vD=vec2(co==1||co==2 ? 1.0 : 0.0, co>=2 ? 0.0 : 1.0); vCol=vec3(0.0); if(uKind<0.5){ int i=int(aBase+0.5)+gl_VertexID; vCol=texelFetch(uPts,ivec2(i&2047,i>>11),0).rgb; } gl_Position=uVP*vec4(vPos,1.0); }`;      // uKind 0: loose things, 1: the room, 3: a cut through a wall, 4: black wire mesh, 5: clear glass, 6: a milky band on it
-const PG = drawer(ROOM, ONE + LIT + `uniform sampler2D uS; uniform samplerCube uA, uB; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform samplerCubeShadow uDA, uDB; uniform vec2 uW, uG; uniform float uAlpha, uT, uGain, uKind, uLeaf, uPhoto, uFine; in vec3 vPos; in vec2 vUV; in vec3 vCol; flat in vec2 vG; in vec2 vD; uniform vec3 uEA, uEB, uEye; uniform mediump sampler2DArray uGr, uBig, uFew; uniform float uLB[12];
+precision highp float; precision highp sampler2D; layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUV; layout(location=8) in vec4 aR0; layout(location=9) in vec4 aR1; layout(location=10) in vec4 aR2; layout(location=11) in float aBase; layout(location=12) in vec2 aG; uniform mat4 uVP; uniform highp sampler2D uPts; uniform float uKind; out vec3 vPos; out vec2 vUV; out vec3 vCol; flat out vec2 vG; flat out float vSt; out vec2 vD; invariant gl_Position;
+void main(){ vec4 q=vec4(aPos,1.0); vPos=vec3(dot(aR0,q),dot(aR1,q),dot(aR2,q)); vUV=aUV; vG=aG; int co=(int(aG.x+0.5)>>4)&3; vD=vec2(co==1||co==2 ? 1.0 : 0.0, co>=2 ? 0.0 : 1.0); vCol=vec3(0.0); vSt=0.0; if(uKind<0.5){ int i=int(aBase+0.5)+gl_VertexID; vec4 k=texelFetch(uPts,ivec2(i&2047,i>>11),0); vCol=k.rgb; vSt=k.a*255.0; } gl_Position=uVP*vec4(vPos,1.0); }`;      // uKind 0: loose things, 1: the room, 3: a cut through a wall, 4: black wire mesh, 5: clear glass, 6: a milky band on it
+const PG = drawer(ROOM, ONE + LIT + `uniform sampler2D uS; uniform samplerCube uA, uB; uniform sampler2D uIA, uIB; uniform mat3 uMA, uMB; uniform vec4 uQA, uQB; uniform samplerCubeShadow uDA, uDB; uniform vec2 uW, uG; uniform float uAlpha, uT, uGain, uKind, uLeaf, uPhoto, uFine; in vec3 vPos; in vec2 vUV; in vec3 vCol; flat in vec2 vG; flat in float vSt; in vec2 vD; uniform sampler2D uRib; uniform float uRibOn; uniform vec3 uEA, uEB, uEye; uniform mediump sampler2DArray uGr, uBig, uFew; uniform float uLB[12]; uniform vec2 uTl[12]; uniform float uTn;
 float sees(samplerCubeShadow c, vec3 d, vec3 n){ float f=uLeaf>0.0 ? 1.0 : smoothstep(0.0,0.06,-dot(n,d)/length(d)); if(f<=0.0) return 0.0;      // does the place look at this side of it, not at the back? (a leaf counts from both sides)
   vec3 a=abs(d); float m=max(a.x,max(a.y,a.z)), g=max(abs(dot(n,d))/length(d),0.05), z=max(m-0.015-uLeaf-uT*4.0*m/g,0.13), r=${DEP}z${DEQ};
   vec3 t=normalize(cross(d,vec3(0.31,0.87,0.38)))*m*uT*2.4, b=normalize(cross(d,t))*m*uT*2.4; float s=texture(c,vec4(d,r))*texture(c,vec4(d+t,r))*texture(c,vec4(d-t,r))*texture(c,vec4(d+b,r))*texture(c,vec4(d-b,r));      // a little inwards of every outline
@@ -1129,10 +1134,12 @@ vec3 pic(vec3 c, mediump sampler2DArray t, float ly, float lod){      // paintin
   vec2 N=vec2(textureSize(t,0).xy), a=dFdx(vD)*N, b=dFdy(vD)*N; vec3 r=(texture(t,vec3(vD,ly)).rgb+0.03)/(textureLod(t,vec3(vD,ly),max(0.5*log2(max(max(dot(a,a),dot(b,b)),1e-9)),lod)).rgb+0.03); return times(c,mix(vec3(1.0),r*r,uFine)); }
 uint turn(uint x, int k){ return (x<<k)|(x>>(32-k)); }
 float dice(vec3 p){ uvec3 k=floatBitsToUint(p); uint a=0xdeadbeefu+25u+k.x, b=0xdeadbeefu+25u+k.y, c=0xdeadbeefu+25u+k.z; c^=b; c-=turn(b,14); a^=c; a-=turn(c,11); b^=a; b-=turn(a,25); c^=b; c-=turn(b,16); a^=c; a-=turn(c,4); b^=a; b-=turn(a,14); c^=b; c-=turn(b,24); return float(c)/4294967295.0; }      // the same dice the pictures were drawn with, so every board ends where it ends there
+vec4 heap(vec3 p); vec3 chips(vec3 c){      // the small stones in the counter: three sizes, each darker or lighter than the ground
+  float px=max(length(dFdx(vPos)),length(dFdy(vPos))); for(int i=0;i<3;i++){ float s=i==0 ? 0.0075 : i==1 ? 0.0045 : 0.0030, w=(1.0-smoothstep(0.18,0.62,px/s))*uFine; if(w<=0.0) continue; vec4 q=heap(vPos/s+float(i)*3.1); float r=fract(q.w*13.7), l=i==0 ? 0.30 : i==1 ? 0.32 : 0.34, f=clamp(px/s,0.05,0.4); c=times(c,vec3(mix(1.0,r<0.36 ? 0.69 : r<0.72 ? 1.48 : 0.40,w*step(i==1 ? 0.50 : 0.55,q.w)*(1.0-smoothstep(l-f*0.5,l+f*0.5,length(q.xyz)))))); } return c; }
 vec3 crisp(vec3 own, int k, int ax, vec3 n, vec3 X, vec3 Y){      // joints between bricks, wall tiles, boards and floor tiles, drawn sharp from near by: the light sheet only knows them as soft lines
-  float px=max(length(X),length(Y)), near=(1.0-smoothstep(0.0016,0.0045,px))*uFine; if(near<=0.0) return own; vec3 A, B, j; vec2 p, s; float w;
+  float px=max(length(X),length(Y)), wide=k==10 ? 1.7 : 1.0, near=(1.0-smoothstep(0.0016*wide,0.0045*wide,px))*uFine; if(near<=0.0) return own; vec3 A, B, j; vec2 p, s; float w;
   if(k==9){ A=vec3(1.0,0.0,-1.0); B=vec3(0.0,1.0,0.0); s=vec2(0.235,0.080); p=vec2(vPos.x-vPos.z,vPos.y); if(mod(floor(p.y/s.y),2.0)<0.5) p.x+=0.5*s.x; w=0.0048; j=vec3(1.75,4.2,5.0); }
-  else if(k==10){ vec3 q=normalize(vec3(n.z,0.0,-n.x)); A=q; B=vec3(0.0,1.0,0.0); s=vec2(0.10); p=vec2(vPos.x*n.z-vPos.z*n.x+60.0,vPos.y+1.0); w=0.0014; j=vec3(0.63,1.3,1.8); }
+  else if(k==10){ float z=0.9994; vec2 e=n.xz; for(int i=0;i<12;i++){ if(float(i)>=uTn) break; float r=dot(e,uTl[i]); if(r>z){ z=r; n=vec3(uTl[i].x,0.0,uTl[i].y); } } vec3 q=normalize(vec3(n.z,0.0,-n.x)); A=q; B=vec3(0.0,1.0,0.0); s=vec2(0.10); p=vec2(vPos.x*n.z-vPos.z*n.x+60.0,vPos.y+1.0); w=0.0017; j=vec3(0.66,1.38,1.9); }
   else if(abs(n.y)<0.9) return own;
   else if(k==11){ s=vec2(0.2,1.8); if(ax==2){ A=vec3(1.0,0.0,0.0); B=vec3(0.0,0.0,-1.0); p=vec2(vPos.x+0.83*vPos.y,-vPos.z); } else { A=vec3(0.0,0.0,-1.0); B=vec3(1.0,0.0,0.0); p=vec2(-vPos.z+0.83*vPos.y,vPos.x); } p.y+=dice(vec3(floor(p.x/s.x),3.7,1.3))*s.y; w=0.0009; j=vec3(0.25); }
   else { A=vec3(1.0,0.0,0.0); B=vec3(0.0,0.0,-1.0); s=vec2(0.6); p=vec2(vPos.x+0.17,-vPos.z+0.09); w=0.0014; j=vec3(0.36); }
@@ -1146,16 +1153,52 @@ void place(samplerCube c, sampler2D cr, mat3 M, vec4 Q, samplerCubeShadow dep, v
   float k=length(uEye-(vPos-a))/length(a); if(k>=reach) return; float s=sees(dep,a,n); if(s<=0.002) return; vec3 b=abs(a); float m=max(b.x,max(b.y,b.z)), N=float(textureSize(c,0).x), wide=uKind<0.5 ? 0.075 : 0.034, l=level(a,X,Y,N), lb=max(log2(wide*N/(2.0*m)),l);
   vec3 T=normalize(cross(n,abs(n.y)<0.9 ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0))), fine=lit(one(c,cr,M,Q,a,0.0),g), big=lit(soft(c,a,T,cross(n,T),wide*0.32,max(lb-1.0,l)),g); vec3 e=abs(big-own); float off=max(e.r,max(e.g,e.b))/(0.35+0.65*max(own.r,max(own.g,own.b)));
   float t=mix(3.0,0.13,smoothstep(0.0,0.11,k)); F+=vec4(fine,1.0)*(w*s*(1.0-smoothstep(reach*0.3,reach,k))*(1.0-smoothstep(t,2.0*t,off))); }      // close to its place the photo itself, with everything that shines; the farther you walk, the more exactly it has to match
-void main(){ vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y)); if(dot(n,v)>0.0) n=-n;
-  if(uKind>2.5){ float f=pow(1.0-abs(dot(n,normalize(v))),4.0); if(uKind>5.5) frag=vec4(lit(vec3(0.86,0.885,0.88),uGain),0.40*uAlpha); else if(uKind<3.5) frag=vec4(vec3(0.105,0.108,0.115),uAlpha); else if(uKind<4.5) frag=vec4(lit(vec3(0.17,0.175,0.185),uGain),0.62*uAlpha); else frag=vec4(lit(vec3(0.62,0.66,0.66),uGain),(0.035+0.30*f)*uAlpha); return; }
+vec3 h3(vec3 p){ p=fract(p*vec3(0.1031,0.1030,0.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+float cloud(vec3 p){ vec3 b=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); float s=0.0; for(int i=0;i<8;i++){ vec3 j=vec3(i&1,(i>>1)&1,i>>2), w=mix(1.0-f,f,j); s+=w.x*w.y*w.z*h3(b+j).x; } return s; }
+vec4 heap(vec3 p){ vec3 b=floor(p-0.5); vec4 q=vec4(0.0); float d=9.0; for(int i=0;i<8;i++){ vec3 j=b+vec3(i&1,(i>>1)&1,i>>2), h=h3(j+17.0), e=j+0.5+(h-0.5)*0.62-p; float l=dot(e,e); if(l<d){ d=l; q=vec4(e,fract(h.x*7.3+h.y*3.1)); } } return q; }      // where the middle of the nearest grain lies, and a number of its own
+const float SZ[15]=float[15](1.0,0.0085,0.011,0.012,0.006,0.013,0.012,0.004,0.009,0.0025,0.010,0.034,0.011,0.010,0.004), VY[15]=float[15](0.0,0.95,0.60,0.30,0.35,0.60,0.30,0.70,0.80,0.12,0.75,0.55,0.45,0.85,0.45);
+vec3 stuff(vec3 c, int k, vec3 n, vec3 v){      // what one only sees from near by: beans, nuts and cereal in their jars, wickerwork, speckled stoneware, cloth, the net of the meeting chairs
+  float px=max(length(dFdx(vPos)),length(dFdy(vPos))); vec3 g=vec3(1.0), t=normalize(vec3(n.z,0.0,-n.x)+vec3(1e-5));
+  if(k<20){ float w=(1.0-smoothstep(0.22,0.70,px/SZ[k]))*uFine; if(w>0.0){ vec4 q=heap(vPos/SZ[k]); float d=length(q.xyz); g=vec3(mix(1.0,1.43*mix(1.28,0.30,smoothstep(0.18,0.72,d))*(1.0+VY[k]*(q.w-0.5))*(1.0-0.45*q.y/max(d,0.001)*smoothstep(0.05,0.45,d)),w)); } return mix(times(c,g),lit(vec3(0.72,0.70,0.66),uGain),0.30*pow(1.0-abs(dot(n,normalize(v))),2.5)); }      // seen through the glass of the jar, which shines at its edges
+  if(k==20){ bool top=abs(n.y)>0.7; float a=top ? vPos.x+vPos.z : dot(vPos,t), b=top ? vPos.x-vPos.z : vPos.y, w=(1.0-smoothstep(0.0016,0.0052,px))*uFine, h=0.5+0.5*sin(b*571.2)*clamp(sin(a*241.7)*3.0,-1.0,1.0); g=mix(vec3(1.0),mix(vec3(0.52,0.46,0.38),vec3(1.48,1.54,1.62),h)*(0.86+0.28*cloud(vPos/0.004)),w); }
+  else if(k==21){ float w=(1.0-smoothstep(0.0009,0.0030,px))*uFine; if(w>0.0){ vec4 q=heap(vPos/0.0062); g=vec3(mix(1.0,1.05*mix(1.0,0.50,step(0.62,q.w)*(1.0-smoothstep(0.16,0.34,length(q.xyz))))*(0.90+0.20*cloud(vPos/0.0022)),w)); } }
+  else if(k==22){ float w=(1.0-smoothstep(0.0007,0.0024,px))*uFine; float w2=(1.0-smoothstep(0.0018,0.0062,px))*uFine; if(w>0.0) g=vec3(mix(1.0,0.76+0.48*cloud(vPos/vec3(0.0021)),w)); if(w2>0.0) g*=mix(1.0,0.80+0.40*cloud(vPos/vec3(0.0053)),w2); }
+  else if(k==23){ vec3 u=cross(n,t); float w=(1.0-smoothstep(0.0008,0.0024,px))*uFine; g=vec3(1.0+0.42*w*sin(dot(vPos,t)*1496.0)*sin(dot(vPos,u)*1197.0)); }
+  return times(c,g); }
+vec3 beyond(vec3 p, vec3 d, float l){      // what is seen from p in direction d: the hall (towards the road) or the café, from an all-round picture taken there (rib.py), laid on the walls of a box
+  bool h=d.z<0.0; float k=h ? (vPos.x<1.96 ? 0.0 : 1.0) : 2.0; vec3 lo=h ? vec3(0.0,0.0,4.5) : vec3(0.0,0.0,22.98), hi=h ? vec3(8.0,3.1,23.0) : vec3(8.0,3.1,28.0); d+=vec3(equal(d,vec3(0.0)))*1e-5; vec3 t=(mix(lo,hi,step(vec3(0.0),d))-p)/d, q=normalize(p+d*max(min(t.x,min(t.y,t.z)),0.0)-(k<0.5 ? vec3(0.65,1.9,22.93) : k<1.5 ? vec3(2.6,1.9,22.93) : vec3(1.9,1.9,23.05)));
+  vec3 c=textureLod(uRib,vec2(atan(q.x,q.z)*0.1591549+0.5,(k+0.5-clamp(asin(clamp(q.y,-1.0,1.0))*0.31830989,-0.47,0.47))/3.0),l).rgb; c*=c; return 0.5*c/(1.02-c); }
+vec3 fluted(vec3 v, vec3 X, vec3 Y){      // ribbed glass: flat towards the hall, upright half-round ribs an inch apart towards the café. Every rib bends what lies behind it sideways, so it breaks up into upright stripes
+  const float w=0.0250323; vec3 d=normalize(v), g=vec3(0.0,0.0,1.0), L=vec3(0.0); float W=0.0, x=vPos.x/w, px=min((abs(X.x)+abs(Y.x))/w,1.0), P=min(px*(1.0+2.0*smoothstep(0.14,0.42,px)),1.0); int m=px>0.16 ? 14 : 6; float o=P/float(m), l=log2(1.0+100.0*o), k=log2(1.0+300.0*o);      // far away, where a rib is thinner than two dots of the screen, every dot shows one whole rib: no wavy patterns
+  for(int i=0;i<14;i++){ if(i>=m) break; float a=(float(i)+0.5)/float(m), t=1.0; if(m>6) t-=smoothstep(0.54*P-0.04,0.54*P+0.04,abs(fract(a-x+0.5)-0.5)); else a=x+(a-0.5)*P; if(t<=0.0) continue; W+=t; vec3 N=normalize(vec3(-0.4393*cos(3.14159265*fract(a)),0.0,1.0)), b, r; float f;
+    if(d.z<0.0){ b=refract(refract(d,N,0.6667),g,1.5); r=reflect(d,N); f=1.0-abs(dot(d,N)); } else { b=refract(refract(d,-g,0.6667),-N,1.5); r=reflect(d,g); f=1.0-abs(d.z); }
+    f*=f*f*f*f; f=0.04+0.96*f; f=2.0*f/(1.0+f); vec3 R=min(beyond(vPos,r,k),vec3(1.5)); L+=t*(dot(b,b)<0.5 ? R : mix(beyond(vPos,b,l)*vec3(0.78,0.92,0.90),R,f)); }
+  L*=uGain/max(W,0.01); return pow(L/(L+0.193),vec3(0.63)); }
+void main(){ vec3 v=vPos-uEye, X=dFdx(vPos), Y=dFdy(vPos), n=normalize(cross(X,Y)); if(dot(n,v)>0.0) n=-n; vec3 e=normalize(floor(n*200.0+0.5));      // e: the same direction without the last trembling digits, so that patterns lie still on a wall 30 m from the zero point
+  if(uKind>2.5){ float f=pow(1.0-abs(dot(n,normalize(v))),4.0); if(uKind>5.5) frag=vec4(lit(vec3(0.86,0.885,0.88),uGain),0.40*uAlpha); else if(uKind<3.5) frag=vec4(vec3(0.105,0.108,0.115),uAlpha); else if(uKind<4.5) frag=vec4(lit(vec3(0.085,0.087,0.092),uGain),0.22*uAlpha); else frag=vec4(lit(vec3(0.62,0.66,0.66),uGain),(0.035+0.30*f)*uAlpha); return; }
   vec4 F=vec4(0.0); int kd=int(vG.x+0.5), ax=(kd>>4)&3; kd&=15;
-  vec3 own=uKind>0.5 ? texture(uS,vUV).rgb : vCol; if(kd==6) own=times(texture(uFew,vec3(vD,vG.y)).rgb,own*own*4.0); own=lit(own,uGain); if(kd>8){ own=crisp(own,kd,ax,n,X,Y); kd=kd==11 ? 1 : kd==9 ? 3 : 0; } float reach=kd>6 ? 0.09 : 0.26;      // ribbed glass looks different from every side: its photo only counts right at its place
+  vec3 own=uKind>0.5 ? texture(uS,vUV).rgb : vCol; if(kd==6) own=times(texture(uFew,vec3(vD,vG.y)).rgb,own*own*4.0); else if(kd==14){ own=times(texture(uBig,vec3(vD,vG.y)).rgb,own*own*4.0); kd=0; } own=lit(own,uGain); if(kd>8){ own=kd==13 ? chips(own) : crisp(own,kd,ax,n,X,Y); kd=kd==11 ? 1 : kd==9 ? 3 : 0; } float reach=kd>6 ? 0.09 : 0.26;      // ribbed glass looks different from every side: its photo only counts right at its place
   if(uW.x>0.0) place(uA,uIA,uMA,uQA,uDA,vPos-uEA,uW.x,uG.x,reach,n,X,Y,own,F);
   if(uW.y>0.0) place(uB,uIB,uMB,uQB,uDB,vPos-uEB,uW.y,uG.y,reach,n,X,Y,own,F);
-  vec3 c=own; if(kd>0 && kd<5) c=grain(c,n,kd,ax); if(kd==4 && abs(n.y)>0.9){ float px=max(length(X),length(Y)); vec2 q=vPos.xz/0.0065, i=floor(q), o=fract(q)-0.5; float r=dice(vec3(i,2.0)); c=times(c,mix(vec3(1.0),vec3(1.75,1.55,1.22),(1.0-smoothstep(0.0012,0.0050,px))*step(0.90,r)*(1.0-smoothstep(0.20,0.46,length(o*vec2(1.0,0.7+r)))))); } else if(kd==5) c=pic(c,uBig,vG.y,uLB[int(vG.y+0.5)]); 
-  else if(kd==8){ float t=dot(vPos,normalize(cross(n,vec3(0.0,1.0,0.0))+vec3(1e-5)))/0.025, w=1.0-smoothstep(0.25,0.7,fwidth(t)), e=dot(normalize(v),normalize(cross(n,vec3(0.0,1.0,0.0))+vec3(1e-5))); c=times(c,vec3(1.0+w*(0.20*cos(6.2832*t)+0.16*sin(6.2832*t)*e+0.07*cos(12.566*t)))); }      // the upright ribs of the glass, once you are near enough to see them
+  vec3 c=own; if(vSt>0.5) c=stuff(c,int(vSt+0.5),e,v); if(kd==4 && abs(n.y)>0.9) ax=mod(floor(vPos.x*2.0)+floor(-vPos.z*2.0),2.0)<0.5 ? 0 : 2; if(kd>0 && kd<5) c=grain(c,e,kd,ax); if(kd==4 && abs(n.y)>0.9){ float px=max(length(X),length(Y)); vec2 z=mod(vPos.xz,0.5); z=min(z,0.5-z); float f=px*0.6+0.0003; c=times(c,vec3(1.0-0.42*(1.0-smoothstep(0.0011-f,0.0011+f,min(z.x,z.y)))*(1.0-smoothstep(0.0035,0.0090,px))*uFine)); vec2 q=vPos.xz/0.0065, i=floor(q), o=fract(q)-0.5; float r=dice(vec3(i,2.0)); c=times(c,mix(vec3(1.0),vec3(1.75,1.55,1.22),(1.0-smoothstep(0.0012,0.0050,px))*step(0.90,r)*(1.0-smoothstep(0.20,0.46,length(o*vec2(1.0,0.7+r)))))); } else if(kd==5) c=pic(c,uBig,vG.y,uLB[int(vG.y+0.5)]); 
+  else if(kd==8 && uRibOn>0.5) c=fluted(v,X,Y);
+  else if(kd==8){ float t=dot(vPos,normalize(cross(e,vec3(0.0,1.0,0.0))+vec3(1e-5)))/0.025, w=1.0-smoothstep(0.25,0.7,fwidth(t)), m=dot(normalize(v),normalize(cross(e,vec3(0.0,1.0,0.0))+vec3(1e-5))); c=times(c,vec3(1.0+w*(0.20*cos(6.2832*t)+0.16*sin(6.2832*t)*m+0.07*cos(12.566*t)))); }      // the upright ribs of the glass, once you are near enough to see them
   if(F.a>0.0) c=mix(c,F.rgb/F.a,min(1.0,F.a)*uPhoto);
   frag=vec4(max(c,0.0),uAlpha); }`);
+// the soft glow round every lamp that a camera sees, and thin light lines far away, which would otherwise break up into dots: three widths of glow, the same as in the photos
+const PGLOW = !real.ok ? null : ((...a) => { try { return prog(...a); } catch (e) { return null; } })(`#version 300 es
+precision highp float; layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec3 aN; layout(location=3) in vec3 aC; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSize; uniform float uF; flat out vec4 vAB; flat out vec4 vW; flat out vec3 vC;
+void main(){ gl_Position=vec4(3.0,3.0,3.0,1.0); vAB=vec4(0.0); vW=vec4(0.0); vC=aC; vec3 a=aA.xyz, b=aB.xyz, v=uEye-0.5*(a+b); float h=aA.w, face=1.0, R=uSize.y*0.068, j=max(floor(0.5-aB.w),0.0), tube=step(3.5,j); j-=4.0*tube;      // j: does the bar go on into the next one at its start (1), its end (2) or both (3)?
+  if(aB.w>0.5){ vec3 m=0.5*(a+b), t=normalize(cross(v,vec3(0.02,1.0,0.03))); a=m-t*h; b=m+t*h; } else { vec3 T=normalize(b-a), u=v-T*dot(v,T); face=mix(dot(aN,u)/max(length(u),1e-4),1.0,tube); if(aB.w>0.001) vC=mix(vec3(7.0,6.72,6.38),min(aC,vec3(14.0)),clamp(1.0-aB.w*sqrt(max(1.0-face*face,0.0))/max(face,0.02)/(2.0*h),0.0,1.0)); } if(face<=0.004) return;
+  vec4 p=uVP*vec4(a+normalize(uEye-a)*0.10,1.0), q=uVP*vec4(b+normalize(uEye-b)*0.10,1.0); if(p.w<0.06 && q.w<0.06) return; float wp=p.w, wq=q.w; if(p.w<0.06){ p=mix(p,q,(0.06-p.w)/(q.w-p.w)); } else if(q.w<0.06){ q=mix(q,p,(0.06-q.w)/(p.w-q.w)); }
+  vec2 P=(p.xy/p.w*0.5+0.5)*uSize, Q=(q.xy/q.w*0.5+0.5)*uSize, D=Q-P; float l=length(D); vec2 t=l>0.01 ? D/l : vec2(1.0,0.0), n=vec2(-t.y,t.x); vW=vec4(vec2(1.0/p.w,1.0/q.w)*h*face*uF,mod(j,2.0),step(1.5,j)); float s1=uSize.y*0.006; if(min((max(l,0.3)+(vW.z+vW.w)*s1)/(s1*2.5),1.0)*min(max(vW.x,vW.y)*2.0/(s1*2.5),1.0)*min(max(aC.r,max(aC.g,aC.b)),14.0)<0.05) return;
+  vec2 e=vec2(gl_VertexID&1,gl_VertexID>>1); float zp=p.z/p.w, zq=q.z/q.w, z=mix(zp,zq,e.x)+(zq-zp)*(e.x*2.0-1.0)*min(R/max(l,1.0),0.5); vec2 X=mix(P,Q,e.x)+t*(e.x*2.0-1.0)*R+n*(e.y*2.0-1.0)*(R+max(vW.x,vW.y)); vAB=vec4(P,Q); gl_Position=vec4(X/uSize*2.0-1.0,clamp(z,-1.0,1.0),1.0); }`, `#version 300 es
+precision highp float; flat in vec4 vAB; flat in vec4 vW; flat in vec3 vC; uniform vec2 uSize; uniform float uGlow, uAlpha; out vec4 frag;
+float er(float x){ return sign(x)*sqrt(1.0-exp(-1.2732*x*x)); } float part(float a, float b, float s){ return 0.5*(er(b/(s*1.41421))-er(a/(s*1.41421))); } vec3 dev(vec3 l){ return pow(l/(l+0.193),vec3(0.63)); }      // how bright an amount of light looks in the finished picture
+void main(){ vec2 D=vAB.zw-vAB.xy; float l=length(D); vec2 t=l>0.01 ? D/l : vec2(1.0,0.0), r=gl_FragCoord.xy-vAB.xy; float x=dot(r,t), s=dot(r,vec2(-t.y,t.x)), w=mix(vW.x,vW.y,clamp(x/max(l,0.01),0.0,1.0)), H=uSize.y, y0=-x-1e5*vW.z, y1=l-x+1e5*vW.w;      // y0, y1: as if the bar never ended where it goes on into the next one
+  vec2 d=vec2(0.50*part(s-w,s+w,H*0.006),0.32*part(s-w,s+w,H*0.022)); float g=dot(d,vec2(part(-x,l-x,H*0.006),part(-x,l-x,H*0.022))), G=dot(d,vec2(part(y0,y1,H*0.006),part(y0,y1,H*0.022))), e=part(s-w,s+w,0.6)*(1.0-smoothstep(0.35,1.1,w));
+  vec3 A=min(vC,vec3(14.0))*0.02, B=min(vC,vec3(60.0))*e, c=A*g+B*part(-x,l-x,0.6), C=A*G+B*part(y0,y1,0.6); const vec3 b=vec3(0.02); vec3 f=(dev(b+C*uGlow)-dev(b))/(1.0-dev(b));
+  f=1.0-pow(max(1.0-f,vec3(1e-4)),clamp(c/max(C,vec3(1e-6)),0.0,1.0)); frag=vec4(f*uAlpha,0.0); }      // every bar gives its share of the glow the whole line has here: so no beads where two bars meet`);
 const PR = drawer(ROOM, `#version 300 es
 precision mediump float; void main(){}`), PD = drawer(SOLID, `#version 300 es
 precision mediump float; void main(){}`);
@@ -1186,13 +1229,14 @@ async function bytes(name) {
 }
 const zig = z => z & 1 ? -((z + 1) >> 1) : z >> 1, store = (data, what) => { const b = gl.createBuffer(); gl.bindBuffer(what || gl.ARRAY_BUFFER, b); gl.bufferData(what || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
 function headOf(buf) { const n = new DataView(buf).getUint32(0, true); return [JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), 4 + n, new Uint8Array(buf)]; }
+function glows(L) { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); store(new Float32Array(L.flat())); [[0, 4, 0], [1, 4, 16], [2, 3, 32], [3, 3, 44]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 56, o); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null); return { vao, n: L.length }; }
 function readHall(buf) {                          // walls, floors, ceiling, furniture that stands still
   let [h, at, U] = headOf(buf); const wave = n => { const o = new Uint16Array(n); let q = 0; for (let i = 0; i < n; i++) { q = (q + zig(U[at + i] | U[at + n + i] << 8)) & 65535; o[i] = q; } at += 2 * n; return o; }, c = [0, 1, 2, 3, 4].map(() => wave(h.v)), raw = new ArrayBuffer(h.v * 20), F3 = new Float32Array(raw), p = new Uint16Array(raw), ix = new Uint32Array(h.t * 3);      // places to a hundredth of a millimetre: what lies a hair in front stays in front
   for (let a = 0; a < 3; a++) { let q = 0; for (let i = 0; i < h.v; i++) { q = (q + U[at + i]) & 255; F3[i * 5 + a] = (c[a][i] * 256 + q) / 16777215; } at += h.v; }
   for (let i = 0; i < h.v; i++) { p[i * 10 + 7] = c[3][i]; p[i * 10 + 8] = c[4][i]; }
-  let r = at + h.f, k = 0, s = 0; const g = r + h.t * 3; for (let f = 0; f < h.f; f++) { const n = U[at + f]; for (let j = (n - 2) * 3; j > 0; j--) ix[k++] = s + U[r++]; if (h.g) { const K = U[g + f], A = U[g + h.f + f] << 8, pic = (K & 15) === 5 || (K & 15) === 6; for (let j = 0; j < n; j++) p[(s + j) * 10 + 6] = (pic ? (K & 15) | ((K >> 4) + (K & 64 ? 4 - j : j) & 3) << 4 : K) | A; } s += n; }      // the fourth number: what kind of surface it is, and where its grain starts
+  let r = at + h.f, k = 0, s = 0; const g = r + h.t * 3; for (let f = 0; f < h.f; f++) { const n = U[at + f]; for (let j = (n - 2) * 3; j > 0; j--) ix[k++] = s + U[r++]; if (h.g) { const K = U[g + f], A = U[g + h.f + f] << 8, pic = (K & 15) === 5 || (K & 15) === 6 || (K & 15) === 14; for (let j = 0; j < n; j++) p[(s + j) * 10 + 6] = (pic ? (K & 15) | ((K >> 4) + (K & 64 ? 4 - j : j) & 3) << 4 : K) | A; } s += n; }      // the fourth number: what kind of surface it is, and where its grain starts
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao); store(p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 14); gl.enableVertexAttribArray(12); gl.vertexAttribPointer(12, 2, gl.UNSIGNED_BYTE, false, 20, 12); store(ix, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null);
-  const parts = {}; for (const [n, a, b] of h.parts) parts[n] = [a, b]; return { vao, parts, lo: h.lo, sz: h.sz, lod: h.lod || [[], []] };
+  const parts = {}; for (const [n, a, b] of h.parts) parts[n] = [a, b]; return { vao, parts, lo: h.lo, sz: h.sz, lod: h.lod || [[], []], tile: h.tile && h.tile.length ? new Float32Array(h.tile.flat()) : null, glow: h.glow && h.glow.length && PGLOW ? glows(h.glow) : null };
 }
 function readThings(buf) {                        // chairs, plants, sofas, cups ...
   const [{ kinds: H }, a0, U] = headOf(buf); let at = a0, nv = 0, nt = 0, nk = 0, vi = 0, ii = 0, first = 0; for (const h of H) { nv += h.v * 3; nt += h.t * 3; nk += h.k; } const P0 = at + nk * 48, I0 = P0 + 2 * nv;
@@ -1210,11 +1254,16 @@ function readThings(buf) {                        // chairs, plants, sofas, cups
 function readPoints(buf) {                        // the colour of every single point of every loose thing
   const U = new Uint8Array(buf), n = new DataView(buf).getUint32(0, true), W0 = 2048, rows = Math.ceil(n / W0), o = new Uint8Array(W0 * rows * 4); let at = 4;
   for (let c = 0; c < 3; c++) { let q = 0; for (let i = 0; i < n; i++) { q += zig(U[at + i] | U[at + n + i] << 8); if (c) o[i * 4 + (c === 1 ? 0 : 2)] = o[i * 4 + 1] + q; else o[i * 4 + 1] = q; } at += 2 * n; }
+  if (at + 4 <= U.length) { const D = new DataView(buf), k = D.getUint32(at, true); at += 4; for (let r = 0; r < k; r++, at += 12) { const a = D.getUint32(at, true), m = D.getUint32(at + 4, true), c = D.getUint32(at + 8, true); for (let i = a; i < a + m; i++) o[i * 4 + 3] = c; } }      // beans in a jar, wickerwork, cloth: what the fourth number says is drawn from near by (stuff)
   const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W0, rows); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W0, rows, gl.RGBA, gl.UNSIGNED_BYTE, o); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.activeTexture(gl.TEXTURE0); return t;
 }
 function readLight(pic) {
   const T = gl.TEXTURE_2D, t = gl.createTexture(), x = gl.getExtension('EXT_texture_filter_anisotropic'); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, pic.width > 2048 ? 3 : 2, gl.RGBA8, pic.width, pic.height); gl.texSubImage2D(T, 0, 0, 0, pic.width, pic.height, gl.RGBA, gl.UNSIGNED_BYTE, pic); if (pic.close) pic.close(); gl.generateMipmap(T); smooth(T);
   if (x) gl.texParameterf(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); gl.activeTexture(gl.TEXTURE0); return t;
+}
+function readRound(pic) {                         // the all-round picture behind the ribbed glass
+  const T = gl.TEXTURE_2D, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texStorage2D(T, 1 + Math.floor(Math.log2(pic.width)), gl.RGBA8, pic.width, pic.height); gl.texSubImage2D(T, 0, 0, 0, pic.width, pic.height, gl.RGBA, gl.UNSIGNED_BYTE, pic); if (pic.close) pic.close();
+  gl.generateMipmap(T); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.activeTexture(gl.TEXTURE0); return t;
 }
 function readGrain(pic) {                         // four sheets of fine grain, half a metre by one metre each, one below the other in the picture
   const T = gl.TEXTURE_2D_ARRAY, t = gl.createTexture(), w = pic ? pic.width : 1, h = pic ? pic.height / 4 : 1, x = gl.getExtension('EXT_texture_filter_anisotropic'), c = document.createElement('canvas'), o = new Uint8Array(w * h).fill(128); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
@@ -1236,8 +1285,8 @@ async function loadPics() {                       // the sharp paintings come ri
 const again = async (f, n = 3) => { for (let i = 1; ; i++) try { return await f(); } catch (e) { if (i >= n) throw e; await new Promise(r => setTimeout(r, 1200 * i)); } };
 let coming = null; const loadRoom = () => coming || (coming = (async () => {
   try {
-    const [a, b, c, d, e, s] = await Promise.all([again(() => bytes('room')), again(() => bytes('shapes')), again(() => bytes('points')), again(() => bitmap(SMALL ? 'light_s' : 'light', SMALL ? 2048 : 4096)), again(() => bitmap('grain', 4096), 2).catch(() => null), again(() => bitmap('pics_s', SMALL ? 512 : 1024), 3)]); await nextFrame();
-    const h = readHall(a); await nextFrame(); const t = readThings(b); await nextFrame(); h.pts = readPoints(c); h.light = readLight(d); await nextFrame(); h.grain = readGrain(e); h.big = layers(null, 12).t; h.few = layers(s, 15).t; await nextFrame(); things = t; hall = h; shun();
+    const [a, b, c, d, e, s, q] = await Promise.all([again(() => bytes('room')), again(() => bytes('shapes')), again(() => bytes('points')), again(() => bitmap(SMALL ? 'light_s' : 'light', SMALL ? 2048 : 4096)), again(() => bitmap('grain', 4096), 2).catch(() => null), again(() => bitmap('pics_s', SMALL ? 512 : 1024), 3), again(() => bitmap('rib', 1024), 2).catch(() => null)]); await nextFrame();
+    const h = readHall(a); await nextFrame(); const t = readThings(b); await nextFrame(); h.pts = readPoints(c); h.light = readLight(d); h.rib = q ? readRound(q) : null; await nextFrame(); h.grain = readGrain(e); h.big = layers(null, 12).t; h.few = layers(s, 15).t; await nextFrame(); things = t; hall = h; shun();
   } catch (e) { console.warn('The room did not load:', e.message); real.ok = false; for (const q of document.querySelectorAll('.lookonly')) q.style.display = 'none'; note('The real look did not load here. This is the simple drawing.', 6000); if (real.on) { leave(); real.on = false; } }      // never half a room: then the simple drawing does the job, and you walk in it the same way
   dirty = true;
 })());
@@ -1488,16 +1537,24 @@ function drawRoom(src, eye, VP, R, al) {          // from anywhere: first the ou
   if (!above) {
     gl.useProgram(PW.p); cube(3, A.tex, PW.u.uA); cube(7, A.depth, PW.u.uDA); crispOf(PW, A, 'A', 5); gl.uniform1f(PW.u.uAlpha, 1); gl.uniform3fv(PW.u.uEye, eye); gl.uniformMatrix3fv(PW.u.uR, false, R);
     const O = outs.slice().sort((p, q) => Math.abs(p.e[2] - eye[2]) - Math.abs(q.e[2] - eye[2])), o1 = O[0], o2 = O[1] || O[0], span = o1 && o2 !== o1 ? Math.abs(o1.e[2] - o2.e[2]) : 1, near = o1 ? Math.min(1, Math.abs(o1.e[2] - eye[2]) / span) : 0;
-    cube(13, o1 ? o1.tex : none.tex, PW.u.uOA); cube(14, o1 ? o2.tex : none.tex, PW.u.uOB); if (o1) { gl.uniform3fv(PW.u.uPA, o1.e); gl.uniform3fv(PW.u.uPB, o2.e); } const between = o1 && o2 !== o1 && (eye[2] - o1.e[2]) * (o2.e[2] - o1.e[2]) > 0; gl.uniform4f(PW.u.uOut, o1 ? 1 : 0, between ? near : 0, Math.pow(2, ev - 0.9), A.id ? al * Math.max(0, 1 - V.len(V.sub(eye, at(A))) / 0.9) : 0);
+    cube(13, o1 ? o1.tex : none.tex, PW.u.uOA); cube(14, o1 ? o2.tex : none.tex, PW.u.uOB); if (o1) { gl.uniform3fv(PW.u.uPA, o1.e); gl.uniform3fv(PW.u.uPB, o2.e); } const between = o1 && o2 !== o1 && (eye[2] - o1.e[2]) * (o2.e[2] - o1.e[2]) > 0, tb = Math.max(0, Math.min(1, (near - 0.5) * span + 0.5)), blend = tb * tb * (3 - 2 * tb);      // always one clean picture, and within a step of the middle between two of them one runs into the other
+    gl.uniform4f(PW.u.uOut, o1 ? 1 : 0, between ? blend : 0, Math.pow(2, ev - 0.9), A.id ? al * Math.max(0, 1 - V.len(V.sub(eye, at(A))) / 0.9) : 0);
     gl.bindVertexArray(lookVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); if (!SORTS) { gl.colorMask(false, false, false, false); gl.useProgram(PR.p); gl.uniformMatrix4fv(PR.u.uVP, false, VP); solids(VP, PR, above); gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); }
   gl.useProgram(PG.p); cube(3, A.tex, PG.u.uA); cube(4, B.tex, PG.u.uB); cube(7, A.depth, PG.u.uDA); cube(8, B.depth, PG.u.uDB); crispOf(PG, A, 'A', 5); crispOf(PG, B, 'B', 6); gl.uniform3fv(PG.u.uEA, at(A)); gl.uniform3fv(PG.u.uEB, at(B));
   gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, hall.light); gl.uniform1i(PG.u.uS, 9); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, hall.pts); gl.uniform1i(PG.u.uPts, 10); gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hall.grain); gl.uniform1i(PG.u.uGr, 11); gl.uniform1f(PG.u.uFine, real.fine === undefined ? 1 : real.fine);
   for (const [k, unit, a, b] of [['big', 12, PG.u.uBig, PG.u['uLB[0]']], ['few', 15, PG.u.uFew, PG.u['uLF[0]']]]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hall[k]); gl.uniform1i(a, unit); if (hall[k + 'L']) gl.uniform1fv(b, hall[k + 'L']); }
+  if (PG.u.uRib) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, hall.rib || hall.light); gl.uniform1i(PG.u.uRib, 1); gl.uniform1f(PG.u.uRibOn, hall.rib && !real.noRib ? 1 : 0); }
+  if (hall.tile) gl.uniform2fv(PG.u['uTl[0]'], hall.tile.subarray(0, 24)); gl.uniform1f(PG.u.uTn, hall.tile ? Math.min(12, hall.tile.length / 2) : 0);
   gl.uniform2f(PG.u.uW, above || !A.id ? 0 : src[0][1] * al, above || !B.id ? 0 : src[1][1] * al); gl.uniform2f(PG.u.uG, A.id ? Math.pow(2, ev - evOf(A)) : 1, B.id ? Math.pow(2, ev - evOf(B)) : 1); gl.uniform1f(PG.u.uGain, Math.pow(2, ev - REF)); gl.uniform1f(PG.u.uPhoto, real.photo === undefined ? al : al * real.photo);
   gl.uniform1f(PG.u.uAlpha, 1); gl.uniformMatrix4fv(PG.u.uVP, false, VP); gl.uniform3fv(PG.u.uEye, eye); gl.uniform1f(PG.u.uT, 2 / SEE); solids(VP, PG, above); gl.depthFunc(gl.LESS);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(PG.u.uKind, 4); walls('mesh'); gl.uniform1f(PG.u.uKind, 6); walls('frost'); gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true); gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(PG.u.uKind, 4); walls('mesh'); gl.uniform1f(PG.u.uKind, 6); walls('frost'); gl.uniform1f(PG.u.uKind, 5); walls('glass'); drawThings(VP, PG, above, null, true);
+  if (hall.glow && !above && real.glow !== 0) {          // the photos have this glow in them already: close to a place it steps back
+    const far = A.id ? V.len(V.sub(eye, at(A))) : 9, k = 1 - (A.id ? 0.9 * al * src[0][1] * Math.max(0, 1 - far / 1.6) : 0); gl.useProgram(PGLOW.p); gl.uniformMatrix4fv(PGLOW.u.uVP, false, VP); gl.uniform3fv(PGLOW.u.uEye, eye); gl.uniform2f(PGLOW.u.uSize, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(PGLOW.u.uF, gl.drawingBufferHeight / 2 * Math.hypot(VP[1], VP[5], VP[9])); gl.uniform1f(PGLOW.u.uGlow, Math.pow(2, ev) * (real.glow || 1)); gl.uniform1f(PGLOW.u.uAlpha, k);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ZERO, gl.ONE); gl.bindVertexArray(hall.glow.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, hall.glow.n); gl.bindVertexArray(null);
+  }
+  gl.depthMask(true); gl.disable(gl.BLEND);
 }
 const canLook = () => real.on && real.ok && (!!hall || (real.alpha >= 1 && !!real.A));
 function drawLook(VP, proj) {
